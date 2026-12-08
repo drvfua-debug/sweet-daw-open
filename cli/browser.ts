@@ -9,7 +9,7 @@ import { analyzeMixDoctor } from "@/daw/mix/mixDoctorEngine";
 import { analyzeRenderedBuffer } from "@/daw/mix/renderDamageGuard";
 import type { StemRole } from "@/daw/model/Project";
 import { createProjectPackage, downloadBlob } from "@/daw/project/ProjectSerializer";
-import { useDawStore } from "@/daw/store/dawStore";
+import { dawStore } from "@/daw/store/dawStoreCore";
 
 export type BrowserInput = { name: string; role: StemRole; mimeType: string };
 export type BrowserOptions = {
@@ -22,20 +22,20 @@ async function run({ inputs, title, outputFormat }: BrowserOptions) {
   const files = Array.from(document.querySelector<HTMLInputElement>("#audio")?.files ?? []);
   if (files.length !== inputs.length) throw new Error("Chromium did not receive every input file.");
 
-  useDawStore.setState(({ project }) => ({ project: { ...project, title } }));
+  dawStore.setState(({ project }) => ({ project: { ...project, title } }));
   const imported = [];
   try {
     for (const [index, { name, role, mimeType }] of inputs.entries()) {
       const file = new File([files[index]], name, { type: mimeType });
       const [{ fileRef, buffer }] = await audioEngine.importFiles([file]);
-      useDawStore.getState().addImportedAsset({ ...fileRef, role }, buildPeakSummary(buffer));
+      dawStore.getState().addImportedAsset({ ...fileRef, role }, buildPeakSummary(buffer));
       imported.push({ id: fileRef.id, name, role, durationSec: buffer.duration, channels: buffer.numberOfChannels });
     }
   } finally {
     await audioEngine.suspendForOfflineExport();
   }
 
-  const { project, waveformPeaks } = useDawStore.getState();
+  const { project, waveformPeaks } = dawStore.getState();
   const sampleRate = resolveStableExportSampleRate(project);
   if (!outputFormat) {
     const { buffer, warnings } = await renderProjectOfflineWithReport(project, audioBufferRegistry, {

@@ -89,7 +89,11 @@ if (command !== "repair") throw new Error("Expected a repair request");
 const output = args[args.indexOf("--output") + 1];
 const source = readFileSync(input);
 const inputHash = createHash("sha256").update(source).digest("hex");
-appendFileSync(process.env.SWEET_TEST_CLEANER_LOG, JSON.stringify({ input, output, inputHash }) + "\n");
+appendFileSync(process.env.SWEET_TEST_CLEANER_LOG, JSON.stringify({ input, output, inputHash, args }) + "\n");
+if (process.env.SWEET_TEST_LEGACY_CLEANER === "1" && args.includes("--stem-mode")) {
+  console.error("Unknown option '--stem-mode'");
+  process.exit(2);
+}
 if (process.env.SWEET_TEST_INVALID_WAV === "1") writeFileSync(output, source.subarray(0, source.length - 3));
 else copyFileSync(input, output);
 console.log(JSON.stringify({ schemaVersion: 1, command, output, comparison: { before: {}, after: {} } }));
@@ -213,6 +217,7 @@ test("denoise publishes a validated WAV and reports its final path", async (t) =
   const calls = await cleaner.calls();
   assert.equal(calls.length, 1);
   assert.equal(calls[0].input, input);
+  assert.ok(!calls[0].args.includes("--stem-mode"));
   assert.notEqual(calls[0].output, output);
   await assert.rejects(readFile(calls[0].output), { code: "ENOENT" });
 
@@ -253,6 +258,8 @@ test("ZIP/browser: simulated Drive file handoff, selected stem repair, measured 
   const calls = await cleaner.calls();
   assert.equal(calls.length, 1);
   assert.equal(calls[0].inputHash, bassHash);
+  assert.ok(calls[0].args.includes("--stem-mode"));
+  assert.equal(calls[0].args[calls[0].args.indexOf("--bit-depth") + 1], "24");
   assert.equal(sha256(await readFile(input)), sourceHash);
   assert.equal(sha256(await readFile(downloaded)), sourceHash);
   const deliveredDir = join(dir, "simulated-private-drive");
@@ -261,4 +268,77 @@ test("ZIP/browser: simulated Drive file handoff, selected stem repair, measured 
   await copyFile(output, delivered);
   assert.equal(sha256(await readFile(delivered)), sha256(await readFile(output)));
   assert.deepEqual((await report(cleaner.env, "measure", delivered)).savedWav, finished.savedWav);
+
+  const legacyOutput = join(dir, "old-cleaner.wav");
+  await fails({ ...cleaner.env, SWEET_TEST_LEGACY_CLEANER: "1" }, 1, /Update suno-artifact-cleaner.*--stem-mode/,
+    "finish", input, "--clean-stem", "2 Bass.wav", "-o", legacyOutput);
+  await assert.rejects(readFile(legacyOutput), { code: "ENOENT" });
+});
+
+test("master keeps the saved True Peak within the ceiling and preserves stereo balance", async (t) => {
+  const dir = await fixture(t);
+  const input = join(dir, "asymmetric.wav");
+  const left = Float32Array.from({ length: sampleRate }, (_, i) => {
+    const level = i < sampleRate / 2 ? 0.56 : 0.91;
+    return level * Math.sin(2 * Math.PI * 440 * i / sampleRate);
+  });
+  const right = left.map((sample) => sample * 0.3);
+  await writeBlob(input, encodeWav({ channels: [left, right], sampleRate, bitDepth: "pcm24" }));
+
+  function balance([l, r], start, end) {
+    let leftPower = 0;
+    let rightPower = 0;
+    for (let i = start; i < end; i++) {
+      leftPower += l[i] ** 2;
+      rightPower += r[i] ** 2;
+    }
+    return 10 * Math.log10(leftPower / rightPower);
+  }
+
+  for (const profile of ["light", "loud"]) {
+    const output = join(dir, `${profile}.wav`);
+    const mastered = await report({}, "master", input, "--profile", profile, "--target-lufs=-8", "--ceiling=-3", "-o", output);
+    assert.ok(mastered.savedWav.truePeakDbtp <= -3);
+    assert.ok(Number.isFinite(mastered.mastering.targetReport.plrDb));
+    const wav = await readFile(output);
+    assert.equal(wav.readUInt16LE(34), 24);
+    assert.equal(wav.toString("ascii", 36, 40), "data");
+    const channels = [0, 1].map((channel) => Float32Array.from({ length: wav.readUInt32LE(40) / 6 },
+      (_, i) => wav.readIntLE(44 + i * 6 + channel * 3, 3) / 0x800000));
+    for (const [start, end] of [[4800, 21600], [28800, 45600]]) {
+      const difference = balance(channels, start, end) - balance([left, right], start, end);
+      assert.ok(Math.abs(difference) < 1, `${profile} changed L/R balance by ${difference.toFixed(2)} dB`);
+    }
+  }
+});
+
+test("falls back to an exclusive copy only when hard links are unavailable", async (t) => {
+  const dir = await fixture(t);
+  const input = join(dir, "source.wav");
+  const preload = join(dir, "mock-link.cjs");
+  const output = join(dir, "master.wav");
+  await writeBlob(input, tone(450));
+  await writeFile(preload, `
+    const fs = require("node:fs/promises");
+    fs.link = async (_, output) => {
+      if (process.env.SWEET_TEST_CREATE_OUTPUT === "1") await fs.writeFile(output, "keep", { flag: "wx" });
+      throw Object.assign(new Error("Mock link failure"), { code: process.env.SWEET_TEST_LINK_ERROR });
+    };
+  `);
+  const args = ["--require", preload, join(__dirname, "dist/index.cjs"), "master", input, "-o", output];
+  for (const code of ["EXDEV", "ENOTSUP"]) {
+    const env = { ...process.env, SWEET_TEST_LINK_ERROR: code };
+    const { stdout } = await run(process.execPath, args, { env });
+    assert.equal(JSON.parse(stdout).output, output);
+    assert.equal((await readFile(output)).toString("ascii", 0, 4), "RIFF");
+    await rm(output);
+    await assert.rejects(run(process.execPath, args, { env: { ...env, SWEET_TEST_CREATE_OUTPUT: "1" } }),
+      { code: 1, stdout: "", stderr: /Output already exists/ });
+    assert.equal(await readFile(output, "utf8"), "keep");
+    await rm(output);
+  }
+  await assert.rejects(run(process.execPath, args, {
+    env: { ...process.env, SWEET_TEST_LINK_ERROR: "EACCES" },
+  }), { code: 1, stdout: "", stderr: /Mock link failure/ });
+  assert.deepEqual((await readdir(dir)).sort(), ["mock-link.cjs", "source.wav"]);
 });

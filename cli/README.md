@@ -102,7 +102,7 @@ To repair a specific work stem, run `sweet-daw analyze "./stems.zip"` and read `
 sweet-daw finish "./stems.zip" --clean-stem "02 Vocals.wav" -o "./vocal-mix.wav" > aimix.json
 ```
 
-Repeat `--clean-stem` for multiple distinct targets. Use `--clean-stems` when repair is requested for every work stem. Both ZIP commands accept these options. The CLI sends each selected WAV or MP3 stem to Cleaner and uses the resulting temporary 24-bit WAV. A `.swtd` export embeds repaired stems. The source ZIP remains intact. Use a single repair strategy (`conservative`, `balanced`, or `more_repair`) or a named `--preset <id>` from `suno-artifact-cleaner presets`. Sweet DAW defaults to `conservative`.
+Repeat `--clean-stem` for multiple distinct targets. Use `--clean-stems` when repair is requested for every work stem. Both ZIP commands accept these options. They require a Cleaner build whose help lists `--stem-mode`. Cleaner uses stem mode to write a temporary 24-bit WAV with artifact repair and with tone enhancement, mastering, limiting, and the export tail fade disabled. Standalone `denoise` uses Cleaner's standard repair settings. A `.swtd` export embeds repaired stems. The source ZIP remains intact. Use a single repair strategy (`conservative`, `balanced`, or `more_repair`) or a named `--preset <id>` from `suno-artifact-cleaner presets`. Sweet DAW defaults to `conservative`.
 
 ## Reports and output files
 

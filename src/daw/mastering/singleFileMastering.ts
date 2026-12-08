@@ -737,6 +737,7 @@ export function processSingleFileMastering(
       channels,
       resolved.mode === "loudRelease" ? -15 : densityGuarded ? -12.2 : -13,
       resolved.mode === "loudRelease" ? 1.7 : densityGuarded ? 1.32 : 1.45,
+      sampleRate,
     );
     glueGainReductionDb = compressed.maxGainReductionDb;
     actions.push(`Glue Compression${densityGuarded ? " density-safe" : ""} max GR ${glueGainReductionDb.toFixed(1)} dB`);
@@ -811,7 +812,7 @@ export function processSingleFileMastering(
     if (preLimiterReliefDb < 0) {
       actions.push(`Reference Peak Relief ${preLimiterReliefDb.toFixed(1)}dB before limiter to preserve transients`);
     }
-    const limited = applyPeakCeiling(channels, resolved.truePeakCeilingDb);
+    const limited = applyPeakCeiling(channels, resolved.truePeakCeilingDb, sampleRate);
     limiterGainReductionDb = limited.gainReductionDb;
     actions.push(`True Peak Limiter ceiling ${resolved.truePeakCeilingDb.toFixed(1)} dBTP / GR ${limiterGainReductionDb.toFixed(1)} dB`);
   } else {
@@ -846,7 +847,7 @@ export function processSingleFileMastering(
       quality: finalQuality,
     });
     if (finalCatchUp.applied) {
-      const limited = applyPeakCeiling(channels, resolved.truePeakCeilingDb);
+      const limited = applyPeakCeiling(channels, resolved.truePeakCeilingDb, sampleRate);
       limiterGainReductionDb = Math.max(limiterGainReductionDb, limited.gainReductionDb);
       actions.push(`Post-density target recovery +${finalCatchUp.gainDb.toFixed(2)}dB / ${finalCatchUp.beforeLufs.toFixed(1)} -> ${finalCatchUp.afterLufs.toFixed(1)} LUFS`);
     } else {
@@ -1188,7 +1189,7 @@ function applyReferenceCatchUp(
       outputDb: -0.15,
     }, { copy: false });
 
-    const limited = applyPeakCeiling(channels, settings.truePeakCeilingDb);
+    const limited = applyPeakCeiling(channels, settings.truePeakCeilingDb, sampleRate);
     limiterGainReductionDb = Math.max(limiterGainReductionDb, limited.gainReductionDb);
     limiterBudgetDb = getReferenceTransparentLimiterBudgetDb(settings, Math.max(existingLimiterGainReductionDb, limiterGainReductionDb));
     totalCatchUpDb += pushDb;
@@ -1257,7 +1258,7 @@ function applyReferencePeakDensityRecovery(
     outputDb: -0.08,
   }, { copy: false });
 
-  let limited = applyPeakCeiling(channels, settings.truePeakCeilingDb);
+  let limited = applyPeakCeiling(channels, settings.truePeakCeilingDb, sampleRate);
   limiterGainReductionDb = Math.max(limiterGainReductionDb, limited.gainReductionDb);
   let after = analyzeSingleFileMastering(channels, sampleRate, { quality });
   let makeupDb = 0;
@@ -1273,7 +1274,7 @@ function applyReferencePeakDensityRecovery(
   if (allowedMakeupDb > 0.08) {
     makeupDb = allowedMakeupDb;
     applyGainToChannels(channels, dbToGain(makeupDb));
-    limited = applyPeakCeiling(channels, settings.truePeakCeilingDb);
+    limited = applyPeakCeiling(channels, settings.truePeakCeilingDb, sampleRate);
     limiterGainReductionDb = Math.max(limiterGainReductionDb, limited.gainReductionDb);
     after = analyzeSingleFileMastering(channels, sampleRate, { quality });
   }
@@ -1482,7 +1483,7 @@ function applyReferenceCrestSafetyPass(
     mix,
     outputDb: -0.25,
   }, { copy: false });
-  const limited = applyPeakCeiling(channels, settings.truePeakCeilingDb);
+  const limited = applyPeakCeiling(channels, settings.truePeakCeilingDb, sampleRate);
   limiterGainReductionDb = Math.max(limiterGainReductionDb, limited.gainReductionDb);
   const after = analyzeSingleFileMastering(channels, sampleRate, { quality });
   const afterPlrDb = after.estimatedTruePeakDb - after.estimatedLufs;
@@ -2156,25 +2157,28 @@ function getReferenceTransparentLimiterBudgetDb(settings: SingleFileMasteringSet
   return Math.max(0, getReferenceTransparentLimiterTargetDb(settings) - Math.max(0, usedLimiterGainReductionDb));
 }
 
-function applyGlueCompression(channels: SingleFileAudioChannel[], thresholdDb: number, ratio: number) {
+function applyGlueCompression(
+  channels: SingleFileAudioChannel[],
+  thresholdDb: number,
+  ratio: number,
+  sampleRate: number,
+) {
+  const sampleCount = getCommonLength(channels);
   const threshold = dbToGain(thresholdDb);
+  const sampleRateScale = 48000 / Math.max(8000, sampleRate);
+  const attack = Math.min(1, 0.015 * sampleRateScale);
+  const release = Math.min(1, 0.0025 * sampleRateScale);
+  let envelope = 0;
   let maxGainReductionDb = 0;
-  for (const channel of channels) {
-    let envelope = 0;
-    for (let index = 0; index < channel.length; index += 1) {
-      const sample = channel[index] ?? 0;
-      const abs = Math.abs(sample);
-      envelope += (abs - envelope) * (abs > envelope ? 0.015 : 0.0025);
-      let gain = 1;
-      if (envelope > threshold) {
-        const inputDb = gainToDb(envelope);
-        const overDb = inputDb - thresholdDb;
-        const compressedOverDb = overDb / ratio;
-        const gainReductionDb = overDb - compressedOverDb;
-        maxGainReductionDb = Math.max(maxGainReductionDb, gainReductionDb);
-        gain = dbToGain(-Math.min(3, gainReductionDb));
-      }
-      channel[index] = sanitizeSample(sample * gain);
+
+  for (let index = 0; index < sampleCount; index += 1) {
+    const linkedPeak = getFramePeak(channels, index);
+    envelope += (linkedPeak - envelope) * (linkedPeak > envelope ? attack : release);
+    if (envelope > threshold) {
+      const overDb = gainToDb(envelope) - thresholdDb;
+      const gainReductionDb = overDb - overDb / ratio;
+      maxGainReductionDb = Math.max(maxGainReductionDb, gainReductionDb);
+      applyFrameGain(channels, index, dbToGain(-Math.min(3, gainReductionDb)));
     }
   }
 
@@ -2182,6 +2186,16 @@ function applyGlueCompression(channels: SingleFileAudioChannel[], thresholdDb: n
     channels,
     maxGainReductionDb: round2(maxGainReductionDb),
   };
+}
+
+function getFramePeak(channels: SingleFileAudioChannel[], index: number) {
+  let peak = 0;
+  for (const channel of channels) peak = Math.max(peak, Math.abs(sanitizeSample(channel[index] ?? 0)));
+  return peak;
+}
+
+function applyFrameGain(channels: SingleFileAudioChannel[], index: number, gain: number) {
+  for (const channel of channels) channel[index] = sanitizeSample((channel[index] ?? 0) * gain);
 }
 
 function applyGainToChannels(channels: SingleFileAudioChannel[], gain: number) {
@@ -2442,34 +2456,72 @@ function applyHighSideGainToStereo(
   }
 }
 
-function applyPeakCeiling(channels: SingleFileAudioChannel[], ceilingDb: number): { channels: SingleFileAudioChannel[]; gainReductionDb: number } {
+function applyPeakCeiling(
+  channels: SingleFileAudioChannel[],
+  ceilingDb: number,
+  sampleRate: number,
+): { channels: SingleFileAudioChannel[]; gainReductionDb: number } {
   const sampleCount = getCommonLength(channels);
+  if (sampleCount === 0) return { channels, gainReductionDb: 0 };
+
   const ceiling = dbToGain(ceilingDb - 0.35);
-  const kneeStart = ceiling * 0.78;
+  const kneeStart = ceiling * 0.85;
   const kneeRange = Math.max(1e-6, ceiling - kneeStart);
-  let maxGainReductionDb = 0;
+  const safeSampleRate = Math.max(8000, sampleRate);
+  const lookahead = Math.max(1, Math.round(0.002 * safeSampleRate));
+  const attack = Math.exp(-1 / Math.max(1, 0.0015 * safeSampleRate));
+  const release = Math.exp(-1 / Math.max(1, 0.08 * safeSampleRate));
+
+  // A circular monotonic deque keeps the peak search linear and storage bounded by the lookahead.
+  const windowSize = Math.min(sampleCount, lookahead + 1);
+  const indices = new Uint32Array(windowSize);
+  const peaks = new Float32Array(windowSize);
+  let head = 0;
+  let count = 0;
+  let next = 0;
+  let gainState = 1;
+  let minGain = 1;
 
   for (let index = 0; index < sampleCount; index += 1) {
-    let framePeak = 0;
-    for (const channel of channels) framePeak = Math.max(framePeak, Math.abs(channel[index] ?? 0));
-    if (framePeak <= kneeStart || framePeak <= 0) continue;
+    if (count > 0 && indices[head] < index) {
+      head = (head + 1) % windowSize;
+      count -= 1;
+    }
+    const last = Math.min(sampleCount - 1, index + lookahead);
+    for (; next <= last; next += 1) {
+      const framePeak = getFramePeak(channels, next);
+      while (count > 0 && peaks[(head + count - 1) % windowSize] <= framePeak) {
+        count -= 1;
+      }
+      const tail = (head + count) % windowSize;
+      indices[tail] = next;
+      peaks[tail] = framePeak;
+      count += 1;
+    }
 
-    const over = framePeak - kneeStart;
-    const limitedPeak = kneeStart + kneeRange * Math.tanh(over / kneeRange);
-    const gain = Math.min(1, limitedPeak / framePeak);
-    maxGainReductionDb = Math.max(maxGainReductionDb, -gainToDb(gain));
-    for (const channel of channels) channel[index] = sanitizeSample((channel[index] ?? 0) * gain);
+    const lookaheadPeak = peaks[head];
+    const targetGain = lookaheadPeak > ceiling ? ceiling / lookaheadPeak : 1;
+    gainState = targetGain + (gainState - targetGain) * (targetGain < gainState ? attack : release);
+
+    // Apply the knee as a shared gain so louder channels keep their relative level.
+    let gain = gainState;
+    if (lookaheadPeak * gain > kneeStart) {
+      const limitedPeak = getFramePeak(channels, index) * gain;
+      if (limitedPeak > kneeStart) {
+        const shapedPeak = kneeStart + kneeRange * Math.tanh((limitedPeak - kneeStart) / kneeRange);
+        gain *= Math.min(ceiling, shapedPeak) / limitedPeak;
+      }
+    }
+    applyFrameGain(channels, index, gain);
+    minGain = Math.min(minGain, gain);
   }
 
   const safetyGain = getPeakSafetyGain(channels, ceiling);
-  if (safetyGain < 1) {
-    applyGainToChannels(channels, safetyGain);
-    maxGainReductionDb = Math.max(maxGainReductionDb, -gainToDb(safetyGain));
-  }
+  if (safetyGain < 1) applyGainToChannels(channels, safetyGain);
 
   return {
     channels,
-    gainReductionDb: round2(maxGainReductionDb),
+    gainReductionDb: round2(-gainToDb(minGain * safetyGain)),
   };
 }
 
