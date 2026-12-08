@@ -1,0 +1,136 @@
+name: CLI release verification (one-time)
+on:
+  push:
+    branches: [audit/cli-release-20261208]
+permissions:
+  contents: read
+jobs:
+  verify-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 1178c89715a047a8d189fd4719a2b3a238e8f7e4
+          path: sweet
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: drvfua-debug/suno-artifact-cleaner-oss
+          ref: 08b9e0bc959c811a1cc4d9b3674d8ff133297b55
+          path: cleaner
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Download and verify existing release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/cli-release-verify"/{published,built,reports,install}
+          cd "$RUNNER_TEMP/cli-release-verify/published"
+          curl --fail --silent --show-error --location --max-time 120 --proto '=https' --proto-redir '=https' -o sweet-daw-cli-0.2.2.tgz https://github.com/drvfua-debug/sweet-daw-open/releases/download/cli-v0.2.2/sweet-daw-cli-0.2.2.tgz
+          curl --fail --silent --show-error --location --max-time 120 --proto '=https' --proto-redir '=https' -o suno-artifact-cleaner-0.1.0.tgz https://github.com/drvfua-debug/suno-artifact-cleaner-oss/releases/download/cli-v0.1.0/suno-artifact-cleaner-0.1.0.tgz
+          printf '%s\n' 'ebbe2f89c1840a449c4286d83d5c5f891a5112ed3dce2799f64e8e6b43cfbbfa  sweet-daw-cli-0.2.2.tgz' 'c877fa83685618230e397011221b9f7f8e1468d927b53567ec6ba938f1a719b1  suno-artifact-cleaner-0.1.0.tgz' | sha256sum --check
+      - name: Audit both source lockfiles and build from exact released commits
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/cli-release-verify"
+          for name in sweet cleaner; do
+            (
+              cd "$GITHUB_WORKSPACE/$name"
+              npm ci --no-audit --no-fund
+              for scope in all production; do
+                args=()
+                if [ "$scope" = production ]; then args=(--omit=dev); fi
+                rc=0
+                npm audit "${args[@]}" --json > "$out/reports/$name-$scope-audit.json" || rc=$?
+                node -e 'const x=require(process.argv[1]);if(x.auditReportVersion!==2||!x.metadata?.vulnerabilities||x.error)process.exit(2);console.log(process.argv[1],JSON.stringify(x.metadata.vulnerabilities));' "$out/reports/$name-$scope-audit.json"
+                test "$rc" -le 1
+              done
+              npm run pack:cli
+            )
+          done
+          cp sweet/sweet-daw-cli-0.2.2.tgz cleaner/suno-artifact-cleaner-0.1.0.tgz "$out/built/"
+      - name: Compare every packaged file against a clean source build
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/cli-release-verify"
+          python - <<'PY'
+          import hashlib,json,pathlib,tarfile
+          def manifest(p):
+              with tarfile.open(p,'r:gz') as tar:
+                  out={}
+                  for m in tar.getmembers():
+                      if m.isdir(): continue
+                      if not m.isfile() or not m.name.startswith('package/') or '..' in pathlib.PurePosixPath(m.name).parts or m.name in out:
+                          raise ValueError('unexpected archive entry')
+                      out[m.name]={'bytes':m.size,'sha256':hashlib.sha256(tar.extractfile(m).read()).hexdigest()}
+                  return out
+          results={}
+          for f in sorted(pathlib.Path('published').glob('*.tgz')):
+              a=manifest(f); b=manifest(pathlib.Path('built')/f.name)
+              results[f.name]={'publishedFiles':len(a),'builtFiles':len(b),'onlyPublished':sorted(a.keys()-b.keys()),'onlyBuilt':sorted(b.keys()-a.keys()),'different':sorted(k for k in a.keys()&b.keys() if a[k]!=b[k]),'match':a==b}
+          print(json.dumps(results,indent=2))
+          pathlib.Path('reports/package-comparison.json').write_text(json.dumps(results,indent=2)+'\n')
+          PY
+      - name: Install published CLIs and audit their actual runtime dependency tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/cli-release-verify/install"
+          printf '%s\n' '{"name":"cli-release-verification","version":"0.0.0","private":true}' > package.json
+          npm install --ignore-scripts --no-audit --no-fund ../published/*.tgz
+          rc=0
+          npm audit --omit=dev --json > ../reports/cli-runtime-audit.json || rc=$?
+          node -e 'const x=require(process.argv[1]);if(x.auditReportVersion!==2||!x.metadata?.vulnerabilities||x.error)process.exit(2);console.log("CLI runtime audit:",JSON.stringify(x.metadata.vulnerabilities));' "$RUNNER_TEMP/cli-release-verify/reports/cli-runtime-audit.json"
+          test "$rc" -le 1
+          node -e 'const p=require("./node_modules/@sweet-daw/cli/package.json");const c=require("./node_modules/suno-artifact-cleaner/package.json");if(p.version!=="0.2.2"||c.version!=="0.1.0")process.exit(1);console.log(p.version,c.version);'
+          npm ls --all --json > ../reports/cli-runtime-tree.json
+          ./node_modules/.bin/sweet-daw --version
+          ./node_modules/.bin/suno-artifact-cleaner --version
+          ./node_modules/.bin/sweet-daw guide > ../reports/guide.txt
+      - name: Real Cleaner plus Sweet DAW stem ZIP smoke test
+        shell: bash
+        env:
+          SWEET_DAW_CHROMIUM: /opt/google/chrome/chrome
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/cli-release-verify/install"
+          export SWEET_DAW_ARTIFACT_CLEANER="$PWD/node_modules/suno-artifact-cleaner/dist/cli/index.js"
+          export PATH="$PWD/node_modules/.bin:$PATH"
+          command -v ffmpeg
+          command -v ffprobe
+          mkdir -p demo
+          python - <<'PY'
+          import wave,math,struct,zipfile,pathlib
+          root=pathlib.Path('demo')
+          for name,freq in [('01 Bass.wav',110),('02 Vocals.wav',440)]:
+              with wave.open(str(root/name),'wb') as w:
+                  w.setparams((1,2,48000,0,'NONE','not compressed'))
+                  w.writeframes(b''.join(struct.pack('<h',int(5000*min(1,i/480,(95999-i)/480)*math.sin(2*math.pi*freq*i/48000))) for i in range(96000)))
+          with zipfile.ZipFile(root/'stems.zip','w',compression=zipfile.ZIP_DEFLATED) as z:
+              for p in root.glob('*.wav'): z.write(p,p.name)
+          PY
+          cd demo
+          sha256sum stems.zip > source.sha256
+          sweet-daw doctor > ../../reports/doctor.json
+          node -e 'const x=require(process.argv[1]);if(!x.commands?.finishWithCleaner)process.exit(1)' "$RUNNER_TEMP/cli-release-verify/reports/doctor.json"
+          sweet-daw analyze stems.zip > ../../reports/diagnosis.json
+          sweet-daw finish stems.zip --clean-stem '02 Vocals.wav' --strategy conservative -o mix.wav > ../../reports/aimix.json
+          sweet-daw master mix.wav --profile level --target-lufs=-16 --ceiling=-1.5 --bit-depth 24 -o master.wav > ../../reports/mastering.json
+          sweet-daw measure master.wav > ../../reports/measurement.json
+          sha256sum --check source.sha256
+          node -e 'const assert=require("node:assert/strict");const p=process.argv[1];const m=require(p+"/mastering.json"),v=require(p+"/measurement.json"),a=require(p+"/aimix.json");assert.deepEqual(m.savedWav,v.savedWav);assert.equal(a.aimix.ok,true);assert.deepEqual(a.artifactCleaner.map(x=>x.name),["02 Vocals.wav"]);assert.equal(v.savedWav.status,"measured");assert.equal(v.savedWav.clippedSampleRatio,0);console.log("Real Cleaner + ZIP + mastering + independent measure passed",JSON.stringify(v.savedWav));' "$RUNNER_TEMP/cli-release-verify/reports"
+      - name: Preserve verification reports and source-built packages
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cli-release-verification
+          path: |
+            ${{ runner.temp }}/cli-release-verify/reports/
+            ${{ runner.temp }}/cli-release-verify/built/
+          if-no-files-found: warn
+          retention-days: 7
