@@ -1,5 +1,5 @@
-import { lstatSync, openAsBlob, readFileSync } from "node:fs";
-import { link, lstat, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { constants as fsConstants, lstatSync, openAsBlob, readFileSync } from "node:fs";
+import { copyFile, link, lstat, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -147,12 +147,16 @@ async function callCleaner(command: "repair" | "check", args: string[], name: st
       throw new Error("Install suno-artifact-cleaner or set SWEET_DAW_ARTIFACT_CLEANER to its CLI path.");
     }
     if (failure.killed && failure.signal === "SIGKILL") throw new Error(`Artifact Cleaner timed out for ${name}.`);
+    if (args.includes("--stem-mode") && /unknown option[^\n]*--stem-mode/i.test(failure.stderr ?? "")) {
+      throw new Error("Update suno-artifact-cleaner to a build with --stem-mode support for ZIP stem repair.");
+    }
     throw new Error(`Artifact Cleaner failed for ${name}: ${failure.stderr?.trim() || failure.message}`);
   }
 }
 
-async function repairAudio(input: string, output: string, name: string, settings: string[]) {
-  const report = await callCleaner("repair", [input, "--output", output, ...settings, "--bit-depth", "24"], name);
+async function repairAudio(input: string, output: string, name: string, settings: string[], stemMode = false) {
+  const extra = stemMode ? ["--stem-mode"] : [];
+  const report = await callCleaner("repair", [input, "--output", output, ...settings, ...extra, "--bit-depth", "24"], name);
   if (report.output !== output || !report.comparison) throw new Error("Unexpected repair report.");
   return report;
 }
@@ -202,7 +206,7 @@ async function prepareInputs(archiveInputs: Awaited<ReturnType<typeof inspectInp
     await writeFile(path, file.stream(), { flag: "wx" });
     if (repair) {
       const cleaned = join(temp, `${index}-cleaned.wav`);
-      const report = await repairAudio(path, cleaned, name, repairArgs);
+      const report = await repairAudio(path, cleaned, name, repairArgs, true);
       repairs.push({ name, presetId: report.presetId, strategy: report.strategy, comparison: report.comparison });
       totalBytes += await audioFileSize(cleaned, maxFileBytes);
       validateTotalBytes(totalBytes);
@@ -264,6 +268,18 @@ async function browserOperation<T>(browser: Browser, action: string, run: () => 
   }
 }
 
+async function publishNewFile(staged: string, output: string): Promise<void> {
+  try {
+    await link(staged, output);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== "EXDEV" && code !== "EPERM" && code !== "ENOTSUP" && code !== "EOPNOTSUPP") {
+      throw error;
+    }
+    await copyFile(staged, output, fsConstants.COPYFILE_EXCL);
+  }
+}
+
 async function saveNewOutput<T>(output: string, write: (staged: string) => Promise<T>) {
   const temp = await mkdtemp(join(dirname(output), ".sweet-daw-"));
   try {
@@ -277,7 +293,7 @@ async function saveNewOutput<T>(output: string, write: (staged: string) => Promi
       if (info.size > maxTotalBytes) throw new Error(`WAV output exceeds the ${maxTotalBytes / 1024 ** 2} MiB limit: ${output}`);
       savedWav = await measureWav(staged);
     }
-    await link(staged, output);
+    await publishNewFile(staged, output);
     return { result, savedWav };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new Error(`Output already exists: ${output}`);
