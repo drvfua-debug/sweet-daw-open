@@ -11,7 +11,7 @@ Use Node.js 22 or later. To build the package, run the first two commands from t
 ```sh
 npm ci
 npm run pack:cli
-npm install -g ./sweet-daw-cli-0.2.3.tgz
+npm install -g ./sweet-daw-cli-0.2.4.tgz
 sweet-daw --version
 sweet-daw doctor
 ```
