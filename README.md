@@ -89,6 +89,17 @@ The intended workflow is:
 
 The engine is designed to keep realtime playback and offline export behavior aligned. Some processors intentionally use a lighter realtime preview and a higher-quality offline pass where appropriate, such as lookahead peak processing during final export.
 
+## CLI for agents
+
+初めて使う場合は `sweet-daw guide` で、ノイズを抑える、音量だけ整える、配信用に仕上げるなどの用途から選べます。
+
+```sh
+sweet-daw analyze "./stems.zip" > diagnosis.json
+sweet-daw finish "./stems.zip" -o "./mix.wav" > aimix.json
+```
+
+Analyze a stem ZIP with Mix Doctor or apply One-Tap AIMIX to produce a WAV or an editable `.swtd` project. The CLI can also run Suno Artifact Cleaner on individual stems before mixing. [Installation and agent workflow](cli/README.md)
+
 ## Architecture
 
 Sweet DAW is a client-side Next.js / React application built around Web Audio.
@@ -98,6 +109,7 @@ src/audio/   audio engine, DSP, analysis, repair, export
 src/daw/     project model, automated mix decisions, mastering, spatial logic
 src/ui/      mobile-first DAW interface and editing views
 scripts/     deterministic audio checks and regression tooling
+cli/         headless stem analysis and export
 ```
 
 Primary technologies:

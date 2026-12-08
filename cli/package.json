@@ -1,0 +1,21 @@
+{
+  "name": "@sweet-daw/cli",
+  "version": "0.2.0",
+  "description": "Local AIMIX and Mix Doctor for stem ZIPs",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/drvfua-debug/sweet-daw-open.git",
+    "directory": "cli"
+  },
+  "bin": {
+    "sweet-daw": "./dist/index.cjs"
+  },
+  "files": ["dist/"],
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "playwright-core": "1.65.2"
+  }
+}
