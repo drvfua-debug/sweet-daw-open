@@ -60,9 +60,21 @@ sweet-daw measure "./level.wav" > output-measurement.json
 
 ## Optional Suno MCP workflow
 
-An agent with an authorized Suno MCP connection and a permitted local file handoff can look up the user's completed song, request its WAV download, and run Sweet DAW locally. The agent must stop for approval before confirming a download that consumes a credit. Use MP3 only when allowed by the request and the available download format; preserve the source, and do not re-upload it. The CLI does not implement Suno authentication, a network downloader, or an unofficial API. Stem download is not available in the currently verified MCP tool set; provide a local stem ZIP instead. The source skill also works with CLI 0.2.1. A returned URL alone is not proof that the host can save the audio.
+An agent with an authorized Suno MCP connection and a permitted local file handoff can look up the user's completed song, request its WAV download, and run Sweet DAW locally. The agent must stop for approval before confirming a download that consumes a credit. Use MP3 only when allowed by the request and the available download format; preserve the source, and do not re-upload it. The CLI does not implement Suno authentication, a network downloader, or an unofficial API. Stem download is not available in the currently verified MCP tool set; provide a local stem ZIP or use the Google Drive handoff below. The source skill also works with CLI 0.2.1. A returned URL alone is not proof that the host can save the audio.
 
 See the [agent skill](../.agents/skills/sweet-daw-audio/SKILL.md) or `sweet-daw guide` in the next CLI build. The local processing path is regression-tested using synthetic files; live Suno file transfer depends on the host and account and is not covered by the offline test suite.
+
+## Optional Google Drive handoff (large stems)
+
+If chat attachments are too large, give an authorized agent the Drive link to your ZIP (or a WAV/MP3 file), and optionally a private destination folder link. No Suno account or Suno MCP is needed. The agent uses the host's authenticated Drive connector to read metadata, check size and permissions, and transfer the **actual binary file** into a private local workspace. The CLI receives a local path, never a Drive URL, token, or inline base64. The CLI itself remains offline and credential-free.
+
+- Limits: ZIP archive at most 900 MiB; up to 12 supported audio entries (including an in-archive reference); at most 250 MiB per audio input and 900 MiB total uncompressed audio including any external reference. Repaired input sizes, decoder limits, available temporary disk and RAM, and the host's transfer limits also apply. These are bounds, not a guarantee of available capacity. Never silently split, omit, or transcode stems to fit.
+- Use `sweet-daw doctor`, then `analyze` to identify actual stem names before `finish` with any requested selective repair. Run `measure` on the rendered WAV. Master only as requested or required by the delivery conditions.
+- When Drive delivery is requested, upload validated new outputs to the specified or previously approved private folder, preserving existing files and sharing settings. Return the real file links and verify bytes and SHA-256 (read back the file when possible). If the host cannot transfer actual files or verify an output, report that stage as blocked/partial. Do not publish private audio, IDs or credentials in public repository records.
+
+Example request: 「この Google Drive のステム ZIP のボーカルだけ補正してミックスし、指定フォルダに完成 WAV と測定結果を保存して。」
+
+The [agent skill](../.agents/skills/sweet-daw-audio/SKILL.md) describes the full connector handoff and verification workflow. No Google SDK or new paid service is required by Sweet DAW.
 
 ## Mix a stem ZIP
 

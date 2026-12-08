@@ -104,6 +104,8 @@ Analyze a stem ZIP with Mix Doctor or apply One-Tap AIMIX to produce a WAV or an
 
 Agents with Suno MCP access can optionally retrieve the user's own completed song and hand a local WAV/MP3 to the CLI for requested repair and mastering. This is an agent-side workflow, not a direct Suno client. See the [optional Suno MCP workflow](cli/README.md#optional-suno-mcp-workflow) for permissions, credit approval, file handoff, and current stem limits.
 
+Large stem archives can also be supplied via a Google Drive file link to an authorized agent, with optional private Drive delivery of verified outputs. The CLI still processes only local files; no Suno account or Drive credentials are required by the CLI. [Google Drive handoff workflow](cli/README.md#optional-google-drive-handoff-large-stems).
+
 ## Architecture
 
 Sweet DAW is a client-side Next.js / React application built around Web Audio.

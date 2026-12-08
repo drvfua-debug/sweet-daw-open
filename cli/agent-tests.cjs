@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const { execFile } = require("node:child_process");
 const { createHash } = require("node:crypto");
-const { mkdtemp, readFile, readdir, rm, writeFile } = require("node:fs/promises");
+const { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } = require("node:fs/promises");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { test } = require("node:test");
@@ -234,13 +234,18 @@ test("denoise rejects an invalid WAV from a Cleaner reporting success", async (t
   assert.deepEqual(await readFile(input), original);
 });
 
-test("ZIP/browser: finish cleans the exact selected stem and measures the output WAV", async (t) => {
+test("ZIP/browser: simulated Drive file handoff, selected stem repair, measured WAV delivery", async (t) => {
   const dir = await fixture(t);
   const cleaner = await fakeCleaner(dir);
   const { input, sourceHash, bassHash } = await stemArchive(dir);
+  // Simulate host-side binary materialization and upload with local copies.
+  // This does not call a cloud API or require credentials in CI.
+  const downloaded = join(dir, "downloaded.zip");
+  await copyFile(input, downloaded);
+  assert.equal(sha256(await readFile(downloaded)), sourceHash);
   const output = join(dir, "finished.wav");
 
-  const finished = await report(cleaner.env, "finish", input, "--clean-stem", "2 Bass.wav", "-o", output);
+  const finished = await report(cleaner.env, "finish", downloaded, "--clean-stem", "2 Bass.wav", "-o", output);
   assert.equal(finished.aimix.ok, true);
   assert.deepEqual(finished.artifactCleaner.map(({ name }) => name), ["2 Bass.wav"]);
   assert.ok(finished.imported.some(({ name, role }) => name === "Reference.wav" && role === "reference"));
@@ -249,4 +254,11 @@ test("ZIP/browser: finish cleans the exact selected stem and measures the output
   assert.equal(calls.length, 1);
   assert.equal(calls[0].inputHash, bassHash);
   assert.equal(sha256(await readFile(input)), sourceHash);
+  assert.equal(sha256(await readFile(downloaded)), sourceHash);
+  const deliveredDir = join(dir, "simulated-private-drive");
+  await mkdir(deliveredDir);
+  const delivered = join(deliveredDir, "finished.wav");
+  await copyFile(output, delivered);
+  assert.equal(sha256(await readFile(delivered)), sha256(await readFile(output)));
+  assert.deepEqual((await report(cleaner.env, "measure", delivered)).savedWav, finished.savedWav);
 });

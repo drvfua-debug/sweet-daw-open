@@ -1,5 +1,5 @@
 // Local handoff regression: no Suno account, remote URL, or download credits.
-// The host calls the MCP; this suite verifies the resulting file-to-CLI path.
+// The host calls the connector; this suite verifies the resulting file-to-CLI path.
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const { createHash } = require("node:crypto");
@@ -115,4 +115,11 @@ test("invalid downloaded WAV cannot be mastered", t => {
   assert.throws(() => invoke({}, "master", source, "-o", output), /WAV/i);
   assert.equal(existsSync(output), false);
   assert.equal(hash(source), originalHash);
+});
+
+test("packaged guide covers Google Drive raw transfer, capacity and private verified delivery", () => {
+  const guide = invoke({}, "guide");
+  for (const phrase of ["Google Drive の大容量ステム ZIP", "download_raw_file=true", "include_base64=false", "900 MiB", "250 MiB", "analyzeWithCleaner", "finishWithCleaner", "parent_folder_id", "SHA-256", "BLOCKED", "原音"]) {
+    assert.ok(guide.includes(phrase), `missing Drive handoff instruction: ${phrase}`);
+  }
 });
