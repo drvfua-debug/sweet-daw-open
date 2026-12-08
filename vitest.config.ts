@@ -1,7 +1,7 @@
 import path from "node:path";
-import { defineConfig } from "vitest/config";
+import type { ViteUserConfigExport } from "vitest/config";
 
-export default defineConfig({
+export default {
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "src"),
@@ -11,4 +11,4 @@ export default defineConfig({
     environment: "node",
     exclude: ["**/node_modules/**", "**/.codex_backups/**", "**/tmp_audio_checks/**", "**/.next/**", "**/out/**"],
   },
-});
+} satisfies ViteUserConfigExport;
