@@ -34,13 +34,14 @@
     "@types/react": "^19.0.1",
     "@types/react-dom": "^19.0.2",
     "autoprefixer": "^10.4.20",
+    "esbuild": "^0.25.12",
     "eslint": "^9.16.0",
     "eslint-config-next": "^15.5.29",
-    "esbuild": "^0.21.5",
     "postcss": "^8.5.34",
     "tailwindcss": "^3.4.16",
     "typescript": "^5.7.2",
-    "vitest": "^2.1.8"
+    "vite": "^6.4.6",
+    "vitest": "^4.1.12"
   },
   "overrides": {
     "postcss": "^8.5.34"
