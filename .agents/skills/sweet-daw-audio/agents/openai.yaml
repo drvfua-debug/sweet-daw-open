@@ -1,4 +1,4 @@
 interface:
   display_name: "Sweet DAW"
-  short_description: "音源やステムをローカルで診断、補正、ミックス、マスタリング"
+  short_description: "Suno MCP の任意取得とローカル音源・ステムの診断、補正、ミックス、マスタリング"
   default_prompt: "$sweet-daw-audio でこの音源の音量だけを整え、保存した WAV の測定値を教えてください。"

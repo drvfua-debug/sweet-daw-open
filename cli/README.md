@@ -11,7 +11,7 @@ Use Node.js 22 or later. To build the package, run the first two commands from t
 ```sh
 npm ci
 npm run pack:cli
-npm install -g ./sweet-daw-cli-0.2.1.tgz
+npm install -g ./sweet-daw-cli-0.2.2.tgz
 sweet-daw --version
 sweet-daw doctor
 ```
@@ -57,6 +57,12 @@ sweet-daw measure "./level.wav" > output-measurement.json
 ```
 
 `measure` accepts PCM/float WAV up to 900 MiB. `master` accepts mono or stereo PCM/float WAV, 8–192 kHz, up to 250 MiB. The default `light` profile applies tone shaping, light compression, and peak protection. `level` applies loudness and peak control. `loud` uses stronger dynamics processing. The defaults are −14 LUFS, −1 dBTP, and 24-bit PCM. The available ranges are −24 to −6 LUFS, −6 to −1 dBTP, and 16- or 24-bit PCM. Use the requested profile and delivery settings.
+
+## Optional Suno MCP workflow
+
+An agent with an authorized Suno MCP connection and a permitted local file handoff can look up the user's completed song, request its WAV download, and run Sweet DAW locally. The agent must stop for approval before confirming a download that consumes a credit. Use MP3 only when allowed by the request and the available download format; preserve the source, and do not re-upload it. The CLI does not implement Suno authentication, a network downloader, or an unofficial API. Stem download is not available in the currently verified MCP tool set; provide a local stem ZIP instead. The source skill also works with CLI 0.2.1. A returned URL alone is not proof that the host can save the audio.
+
+See the [agent skill](../.agents/skills/sweet-daw-audio/SKILL.md) or `sweet-daw guide` in the next CLI build. The local processing path is regression-tested using synthetic files; live Suno file transfer depends on the host and account and is not covered by the offline test suite.
 
 ## Mix a stem ZIP
 

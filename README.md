@@ -102,6 +102,8 @@ sweet-daw measure "./mix.wav" > mix-measurement.json
 
 Analyze a stem ZIP with Mix Doctor or apply One-Tap AIMIX to produce a WAV or an editable `.swtd` project. Measure or master a finished WAV directly in Node.js. Suno Artifact Cleaner is an optional dependency for noise analysis and targeted repairs. The package includes the agent skill at `dist/skills/sweet-daw-audio/`. [Installation and agent workflow](cli/README.md)
 
+Agents with Suno MCP access can optionally retrieve the user's own completed song and hand a local WAV/MP3 to the CLI for requested repair and mastering. This is an agent-side workflow, not a direct Suno client. See the [optional Suno MCP workflow](cli/README.md#optional-suno-mcp-workflow) for permissions, credit approval, file handoff, and current stem limits.
+
 ## Architecture
 
 Sweet DAW is a client-side Next.js / React application built around Web Audio.
