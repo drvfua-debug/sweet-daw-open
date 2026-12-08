@@ -9,7 +9,7 @@ import { useMetering } from "@/ui/hooks/useMetering";
 import { useStorageSync } from "@/ui/hooks/useStorageSync";
 import { audioEngine, type AudioImportProgress } from "@/audio/engine/AudioEngine";
 import { buildPeakSummary } from "@/audio/analysis/PeakBuilder";
-import { hasBlockingImportIssue, summarizeImportValidationIssues, validateImportFiles } from "@/audio/import/validateImportFiles";
+import { IMPORT_LIMITS, hasBlockingImportIssue, summarizeImportValidationIssues, validateImportFiles } from "@/audio/import/validateImportFiles";
 import { expandAudioFilesFromZip, isIgnoredAudioImportEntryName, isZipFile } from "@/daw/project/zipImport";
 import { inferNewAudioImportRole } from "@/daw/project/importRole";
 import type { AudioFileRef, StemRole } from "@/daw/model/Project";
@@ -422,6 +422,10 @@ export function DawWorkspace() {
     const selectedFiles = Array.from(files ?? []).filter((file) => file.size > 0 && !isIgnoredAudioImportEntryName(file.name));
     const expandedFiles: File[] = [];
 
+    const looseFiles = selectedFiles.filter((file) => !isZipFile(file));
+    let remainingFiles = IMPORT_LIMITS.maxFiles - looseFiles.length;
+    let remainingBytes = IMPORT_LIMITS.maxTotalBytes - looseFiles.reduce((sum, file) => sum + file.size, 0);
+
     for (const file of selectedFiles) {
       if (!isZipFile(file)) {
         expandedFiles.push(file);
@@ -429,7 +433,14 @@ export function DawWorkspace() {
       }
 
       addDebug(`Expanding ZIP: ${file.name}`);
-      const entries = await expandAudioFilesFromZip(file);
+      if (file.size > IMPORT_LIMITS.maxTotalBytes) throw new Error("ZIP exceeds the audio import limits.");
+      const entries = await expandAudioFilesFromZip(file, {
+        maxFiles: remainingFiles,
+        maxFileBytes: IMPORT_LIMITS.maxSingleFileBytes,
+        maxTotalBytes: remainingBytes,
+      });
+      remainingFiles -= entries.length;
+      remainingBytes -= entries.reduce((sum, entry) => sum + entry.file.size, 0);
       addDebug(`ZIP expanded: ${entries.length} audio file(s) from ${file.name}`);
       expandedFiles.push(...entries.map((entry) => entry.file).filter((entryFile) => !isIgnoredAudioImportEntryName(entryFile.name)));
     }

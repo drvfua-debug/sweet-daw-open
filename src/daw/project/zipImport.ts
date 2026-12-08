@@ -1,3 +1,5 @@
+import { computeCrc32 } from "../export/SimpleZip";
+
 const AUDIO_EXTENSIONS = new Set(["wav", "mp3", "m4a", "aac", "aif", "aiff", "flac", "ogg"]);
 
 export type ZipAudioEntry = {
@@ -10,6 +12,8 @@ export type ZipAudioEntry = {
 type CentralDirectoryEntry = {
   name: string;
   compressionMethod: number;
+  crc32: number;
+  flags: number;
   compressedSize: number;
   uncompressedSize: number;
   localHeaderOffset: number;
@@ -82,6 +86,9 @@ async function readZipEntryBlob(bytes: Uint8Array<ArrayBuffer>, view: DataView, 
     throw new Error(`Invalid ZIP local header for ${entry.name}`);
   }
 
+  if ((entry.flags | view.getUint16(localOffset + 6, true)) & 1) {
+    throw new Error(`Encrypted ZIP audio is not supported: ${entry.name}`);
+  }
   const fileNameLength = view.getUint16(localOffset + 26, true);
   const extraLength = view.getUint16(localOffset + 28, true);
   const dataStart = localOffset + 30 + fileNameLength + extraLength;
@@ -93,6 +100,7 @@ async function readZipEntryBlob(bytes: Uint8Array<ArrayBuffer>, view: DataView, 
     if (compressed.byteLength !== entry.uncompressedSize) {
       throw new Error(`Invalid ZIP size for ${entry.name}`);
     }
+    verifyChecksum(entry, computeCrc32(compressed));
     return new Blob([compressed], { type: getMimeTypeForName(entry.name) });
   }
 
@@ -104,6 +112,7 @@ async function readZipEntryBlob(bytes: Uint8Array<ArrayBuffer>, view: DataView, 
     const reader = stream.getReader();
     const chunks: Uint8Array<ArrayBuffer>[] = [];
     let size = 0;
+    let crc32 = 0;
     try {
       while (true) {
         const { done, value } = await reader.read();
@@ -113,16 +122,22 @@ async function readZipEntryBlob(bytes: Uint8Array<ArrayBuffer>, view: DataView, 
           await reader.cancel();
           throw new Error(`Invalid ZIP size for ${entry.name}`);
         }
+        crc32 = computeCrc32(value, crc32);
         chunks.push(value);
       }
     } finally {
       reader.releaseLock();
     }
     if (size !== entry.uncompressedSize) throw new Error(`Invalid ZIP size for ${entry.name}`);
+    verifyChecksum(entry, crc32);
     return new Blob(chunks, { type: getMimeTypeForName(entry.name) });
   }
 
   throw new Error(`Unsupported ZIP compression method ${entry.compressionMethod} for ${entry.name}`);
+}
+
+function verifyChecksum(entry: CentralDirectoryEntry, actual: number) {
+  if (actual !== entry.crc32) throw new Error(`ZIP checksum mismatch for ${entry.name}`);
 }
 
 function readCentralDirectoryEntry(bytes: Uint8Array, view: DataView, cursor: number) {
@@ -145,6 +160,8 @@ function readCentralDirectoryEntry(bytes: Uint8Array, view: DataView, cursor: nu
     entry: {
       name,
       compressionMethod,
+      crc32: view.getUint32(cursor + 16, true),
+      flags: view.getUint16(cursor + 8, true),
       compressedSize,
       uncompressedSize,
       localHeaderOffset,

@@ -134,8 +134,8 @@ function toDosDateTime(date: Date) {
   return { dosTime, dosDate };
 }
 
-function computeCrc32(bytes: Uint8Array) {
-  let crc = 0xffffffff;
+export function computeCrc32(bytes: Uint8Array, previous = 0) {
+  let crc = previous ^ 0xffffffff;
   for (let index = 0; index < bytes.length; index += 1) {
     crc = (crc >>> 8) ^ CRC_TABLE[(crc ^ (bytes[index] ?? 0)) & 0xff]!;
   }
