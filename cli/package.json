@@ -1,7 +1,7 @@
 {
   "name": "@sweet-daw/cli",
-  "version": "0.2.0",
-  "description": "Local AIMIX and Mix Doctor for stem ZIPs",
+  "version": "0.2.1",
+  "description": "Local stem mixing, WAV mastering and measurement, and optional audio repair",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -11,7 +11,14 @@
   "bin": {
     "sweet-daw": "./dist/index.cjs"
   },
-  "files": ["dist/"],
+  "files": [
+    "dist/LICENSE",
+    "dist/SKILL.md",
+    "dist/browser.js",
+    "dist/index.cjs",
+    "dist/skills/sweet-daw-audio/SKILL.md",
+    "dist/skills/sweet-daw-audio/agents/openai.yaml"
+  ],
   "engines": {
     "node": ">=22"
   },

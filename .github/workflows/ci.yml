@@ -11,6 +11,7 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -20,8 +21,12 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run test
-      - run: npx playwright-core install --with-deps chromium
-      - run: npm run test:cli
+      # The runner's stable Chrome has an Ubuntu AppArmor sandbox profile.
+      # Keep Chromium sandboxing enabled; no global user-namespace changes.
+      - name: Verify CLI with the runner's sandboxed Chrome
+        env:
+          SWEET_DAW_CHROMIUM: /opt/google/chrome/chrome
+        run: npm run test:cli
       - run: npm run build
       - run: npm run aimix:selftest
       - name: Optional audio golden regression

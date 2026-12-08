@@ -1,5 +1,8 @@
-import { chmod, copyFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir } from "node:fs/promises";
 import { build } from "esbuild";
+
+const skillSource = ".agents/skills/sweet-daw-audio";
+const packagedSkill = "cli/dist/skills/sweet-daw-audio";
 
 await Promise.all([
   build({
@@ -20,6 +23,11 @@ await Promise.all([
     define: { "process.env.NODE_ENV": '"production"' },
   }),
 ]);
-await chmod("cli/dist/index.cjs", 0o755);
-await copyFile("LICENSE", "cli/dist/LICENSE");
-await copyFile(".agents/skills/sweet-daw-audio/SKILL.md", "cli/dist/SKILL.md");
+await mkdir(`${packagedSkill}/agents`, { recursive: true });
+await Promise.all([
+  chmod("cli/dist/index.cjs", 0o755),
+  copyFile("LICENSE", "cli/dist/LICENSE"),
+  copyFile(`${skillSource}/SKILL.md`, "cli/dist/SKILL.md"),
+  copyFile(`${skillSource}/SKILL.md`, `${packagedSkill}/SKILL.md`),
+  copyFile(`${skillSource}/agents/openai.yaml`, `${packagedSkill}/agents/openai.yaml`),
+]);

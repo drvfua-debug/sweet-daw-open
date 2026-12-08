@@ -91,14 +91,16 @@ The engine is designed to keep realtime playback and offline export behavior ali
 
 ## CLI for agents
 
-初めて使う場合は `sweet-daw guide` で、ノイズを抑える、音量だけ整える、配信用に仕上げるなどの用途から選べます。
+初めて使う場合は `sweet-daw guide` で用途別の手順を確認できます。`sweet-daw doctor` は現在の環境で実行できる操作を表示します。
 
 ```sh
+sweet-daw doctor
 sweet-daw analyze "./stems.zip" > diagnosis.json
 sweet-daw finish "./stems.zip" -o "./mix.wav" > aimix.json
+sweet-daw measure "./mix.wav" > mix-measurement.json
 ```
 
-Analyze a stem ZIP with Mix Doctor or apply One-Tap AIMIX to produce a WAV or an editable `.swtd` project. The CLI can also run Suno Artifact Cleaner on individual stems before mixing. [Installation and agent workflow](cli/README.md)
+Analyze a stem ZIP with Mix Doctor or apply One-Tap AIMIX to produce a WAV or an editable `.swtd` project. Measure or master a finished WAV directly in Node.js. Suno Artifact Cleaner is an optional dependency for noise analysis and targeted repairs. The package includes the agent skill at `dist/skills/sweet-daw-audio/`. [Installation and agent workflow](cli/README.md)
 
 ## Architecture
 

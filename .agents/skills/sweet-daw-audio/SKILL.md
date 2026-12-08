@@ -1,38 +1,39 @@
 ---
 name: sweet-daw-audio
-description: Sweet DAW と Suno Artifact Cleaner でローカル音源を診断・補正・ミックス・マスタリングする。stem ZIP や WAV/MP3 を渡され、ノイズ低減、参照ミックス、配信用書き出し、音量調整、比較を頼まれたときに使う。
+description: Sweet DAW CLI と必要に応じて Suno Artifact Cleaner を使い、ローカルの WAV・MP3・ステム ZIP を診断、補正、ミックス、マスタリングする。配信用に仕上げる、音量だけそろえる、ヒスや金属感や歌声の刺さりを抑える、参照曲に寄せる、書き出しの LUFS とピークを調べる、補正前後を比べるときに使う。
 ---
 
-# 音源を渡すとき
+# Sweet DAW で音源を仕上げる
 
-エージェントにファイルと希望を一言伝えてください。「この曲のサビでシャリシャリする音を軽くして」「この ZIP の歌声だけ補正してミックスして」「音色は好きなので配信用に音量だけ整えて」のように頼めます。気になる位置や残したい音があれば添えてください。
+## はじめに
 
-| やりたいこと | 入力 | 最初に使うコマンド |
-| --- | --- | --- |
-| 気になる箇所や音量を調べる | WAV・MP3 | `sweet-daw check song.wav` |
-| 曲全体のヒスや金属感を軽減する | WAV・MP3 | `sweet-daw denoise song.mp3 -o cleaned.wav` |
-| stem ごとの役割やミックスの問題を調べる | ZIP | `sweet-daw analyze stems.zip` |
-| 歌声だけ補正してミックスする | ZIP | `sweet-daw finish stems.zip --clean-stem "Vocals.wav" -o mix.wav` |
-| ミックス済みの曲を配信用に整える | WAV | `sweet-daw master mix.wav -o master.wav` |
-| 音量とピークだけ整える | WAV | `sweet-daw master mix.wav --profile level -o level.wav` |
+1. 対象ファイル、依頼された処理、残したい音、納品形式と数値目標を確認する。ファイルが見つからない場合はパスか添付を尋ねる。既に決まっている条件は聞き直さない。判断に必要な情報だけを尋ねる。
+2. `sweet-daw --version` と `sweet-daw --help` で使える版と構文を確かめ、`sweet-daw doctor` の `commands` で今回の操作が可能か確認する。インストール済み CLI がなければ、ビルド済みのチェックアウトで `node cli/dist/index.cjs` を使える。CLI 0.2.1 以降を前提とする。導入手順は CLI パッケージ直下の README.md、ソースでは cli/README.md を参照する。
+3. 対象の操作に必要な依存だけを見る。`measure` と `master` は Node.js 22 以降、`analyze` と `finish` は加えて Chromium が必要。Cleaner CLI と FFmpeg・ffprobe は `check`、`denoise`、ZIP の補正オプションに必要。不足で進めないときは `BLOCKED` と不足の依存、その導入方法を伝える。導入済み依存は再インストールしない。
+4. 処理の前に、入力一覧と必要な診断を取得する。診断だけの依頼はその時点で結果を返す。出力は既存ディレクトリの新しいパスへ書き出し、各候補は同じ元音源を使う。音源や作業ファイルは実行環境内で扱う。
 
-## エージェントの進め方
+## 依頼から操作を選ぶ
 
-1. 入力の種類、希望する仕上がり、残したい音、指定された納品条件を読み取る。「状態を教えて」なら診断結果を返して終了する。依頼が漠然としている場合はまず診断し、仕上がりの選択で結果が大きく変わる場合だけ好みをひとつ聞く。
-2. WAV・MP3 の診断は Cleaner の解析を呼ぶ `sweet-daw check` を使う。ヒス、金属感、歯擦音、時間ごとの変化を読み、依頼された症状と照らし合わせる。軽減は `denoise` の conservative から始める。特定の区間が気になる場合はその区間を試聴ポイントとして返す。補正はファイル全体にかかる。
-3. ZIP は `analyze` の `imported` で正確なファイル名を確認する。気になる stem が分かる場合は `--clean-stem` を必要な回数だけ指定する。全 stem の補正を希望する場合は `--clean-stems`、ミックスだけなら `finish` を使う。参照曲がある場合は `--reference ref.wav`、再編集する場合は出力を `.swtd` にする。
-4. 完成ミックスの仕上げには `master` を使う。標準の light はトーン調整、軽い圧縮、ピーク保護を含む。音量優先で質感を保つなら level、強い音圧を求められた場合は loud を候補にする。既に AIMIX や Cleaner で仕上げた音源には先に `check` を使い、目標と測定値を見て追加のマスタリングを決める。
-5. 処理後は書き出したファイルを `check` し、元音源と完成音源が対応する場合は `suno-artifact-cleaner compare before.wav after.wav` で差を確認する。ZIP の処理差を比較したいときは、同条件で補正なしの WAV も書き出す。依頼された症状の変化、音量・ピーク、警告や目標未達、聴き比べる箇所を短く伝え、成果物を渡す。指標と試聴の感想は区別する。
+| 依頼 | コマンドと判断 |
+| --- | --- |
+| WAV の音量・ピーク・長さを調べる | `sweet-daw measure "./song.wav"` |
+| WAV・MP3 のヒスや金属感を診断する | `sweet-daw check "./song.mp3"` |
+| 曲全体のノイズを軽くする | `sweet-daw denoise "./song.mp3" --strategy conservative -o "./cleaned.wav"`。指定区間は試聴ポイントにし、処理がファイル全体にかかることを伝える。 |
+| ステム ZIP の中身とミックスを診断する | `sweet-daw analyze "./stems.zip"`。`imported` の名前と役割を読む。 |
+| ステムからミックスを作る | `sweet-daw finish "./stems.zip" -o "./mix.wav"`。参照曲が指定されたら `--reference "./reference.wav"`、再編集用なら `-o "./mix.swtd"` を使う。 |
+| ZIP の歌声だけ補正してミックスする | 補正なしの `analyze` で対象を特定し、`finish` に `--clean-stem "02 Vocals.wav"` のように正確な `imported[].name` を渡す。複数の対象には同フラグを繰り返す。 |
+| 音量とピークだけ整える | `sweet-daw master "./mix.wav" --profile level -o "./level.wav"` |
+| 完成ミックスを配信用に仕上げる | `sweet-daw master "./mix.wav" -o "./master.wav"`。標準の `light` はトーン調整、軽い圧縮、ピーク保護を含む。`loud` は強い音圧が指定されたときの候補にする。 |
 
-## 詳細指定
+- 歌声の役割はファイル名からの推定。対象が一意に特定できなければ `imported` の候補名を示して対象を確認する。`--clean-stems` は全作業ステムの補正が明示されたときだけ使う。
+- 補正は `--strategy conservative|balanced|more_repair` または `--preset <id>` の一方を使う。プリセットの候補は `suno-artifact-cleaner presets` で確認する。
+- `master` の標準設定は −14 LUFS、−1 dBTP、24-bit。指定があれば `--target-lufs=-16`（−24〜−6）、`--ceiling=-1.5`（−6〜−1）、`--bit-depth 16|24` で反映する。既に AIMIX や Cleaner で処理した WAV はまず `measure` し、マスタリングは依頼と納品条件に必要な場合だけ追加する。
+- `measure` は PCM / float WAV（900 MiB まで）を測定できる。`master` はモノまたはステレオの PCM / float WAV（8〜192 kHz、250 MiB まで）を受け付ける。MP3 のマスタリングは、利用できる FFmpeg で新しい PCM WAV にデコードしてから行う。
 
-- 補正の強さは `--strategy conservative|balanced|more_repair`。部位や症状に応じて `suno-artifact-cleaner presets` で現在の候補を取得し、`--preset de-harsh-vocal` などの ID を指定できる。strategy と preset はどちらかひとつを使う。
-- 例として、参照曲に合わせてボーカルの刺さりだけを処理し、再編集可能なプロジェクトを作るには `sweet-daw finish stems.zip --reference ref.wav --clean-stem "02 Vocals.wav" --preset de-harsh-vocal -o vocal-edit.swtd`。
-- マスタリングは `--profile level|light|loud`、目標音量は `--target-lufs=-16`（−24〜−6）、True Peak 上限は `--ceiling=-1.5`（−6〜−1）、出力は `--bit-depth 16|24`。指定値は依頼の値を優先する。標準は light、−14 LUFS、−1 dBTP、24-bit。JSON の targetReport、limiterGainReductionDb、warnings と保存後の測定値を確認する。targetReport.passed が false の場合は、目標音量との差に加え、plrDb と minPlrDb（ピークと平均音量の差）も見る。Sweet DAW と Cleaner の LUFS は各ツールの推定値なので、納品条件が厳密なら指定されたメーターで最終値を確認する。
-- 段階ごとに新しいファイル名を使い、JSON は標準出力から保存できる。周波数分布と波形を確認するには `suno-artifact-cleaner visualize master.wav -o master.png` を使う。
+## 検証して渡す
 
-## 動作環境
-
-Sweet DAW CLI は Node.js 22 以降で動く。ZIP 処理には Chromium が必要。マスタリングはモノまたはステレオの PCM / float WAV（8〜192 kHz、250 MiB まで）に対応する。MP3 をマスタリングする場合は FFmpeg で WAV にデコードしてから渡す。
-
-診断とノイズ補正には Suno Artifact Cleaner CLI と FFmpeg / ffprobe を使う。Cleaner をソースからビルドした場合は SWEET_DAW_ARTIFACT_CLEANER に cli/dist/cli/index.js の絶対パスを設定できる。詳しい導入手順は同梱の README.md にある。
+1. 音声コマンドの stdout は JSON。終了コードと成果物の所在を確認する。終了コード 2 は指定の誤り、1 は処理の失敗。stderr の原因を読み、解消できる場合だけ同じ入力からやり直す。
+2. 納品 WAV の値は `savedWav`、既存 WAV の値は `measure` の `savedWav` を読む。`mastering` や `rendered` の値は書き出し前の処理判断に使う。LUFS、True Peak、Sample Peak は測定ツールと推定値であることを添え、方法が同じ場合に前後差を比較する。`savedWav.status` が `silence` または `unknown` なら、算出できた値と欠測を示す。
+3. マスタリングは保存 WAV の LUFS とピーク上限の目標差、`mastering.targetReport` の `passed`、`plrDb`、`minPlrDb`、および `mastering` の `limiterGainReductionDb` と警告を確認する。未達のときは理由と差を返す。調整で改善が見込める場合は、元音源から設定を変えて一度だけ別名で書き出す。厳密な納品値は指定メーターで確認する。
+4. 補正前後の同一素材は `suno-artifact-cleaner compare "./before.wav" "./after.wav"` で確認できる。ステム補正の差を求められたら同じ ZIP・参照曲から補正なしの比較 WAV を書き出す。視覚比較が必要なら `suno-artifact-cleaner visualize "./after.wav" -o "./after.png"` で波形とスペクトログラムを確認する。
+5. 成果物、施した処理、保存 WAV の測定値、目標差と警告を簡潔に返す。試聴できるときは音量をそろえて比較する。試聴できないときは試聴未実施と伝え、測定結果と確認するとよい時間帯を示す。

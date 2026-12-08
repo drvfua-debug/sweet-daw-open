@@ -10,7 +10,7 @@
     "build": "next build",
     "build:cli": "node scripts/build-cli.mjs",
     "pack:cli": "npm run build:cli && npm pack --workspace @sweet-daw/cli",
-    "test:cli": "npm run build:cli && node --experimental-strip-types --test cli/test.cjs",
+    "test:cli": "npm run build:cli && node --experimental-strip-types --test cli/test.cjs cli/agent-tests.cjs",
     "build:publish": "set NEXT_PUBLIC_STATIC_EXPORT=true&& npm run build",
     "start": "next start",
     "aimix:selftest": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/audio/aimixSelfTest.ts",
