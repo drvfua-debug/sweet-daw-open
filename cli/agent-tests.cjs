@@ -116,6 +116,7 @@ test("doctor returns JSON when Chromium and Cleaner are unavailable", async (t) 
     check: false, denoise: false, measure: true, master: true,
     analyze: false, finish: false, analyzeWithCleaner: false, finishWithCleaner: false,
     optimizeWav: true, optimizeZip: false, optimizeZipWithCleaner: false,
+    labExpert: false, labResearch: false, labLearn: false,
   };
   for (const [command, available] of Object.entries(expectedCommands)) {
     assert.equal(commands[command], available, command);
@@ -376,4 +377,44 @@ test("optimize reports a failed gate for silence without creating a file", async
     return true;
   });
   assert.deepEqual(await readdir(dir), ["silent.wav"]);
+});
+
+test("lab help and recipe validation work in the packaged CLI", async (t) => {
+  const dir = await fixture(t);
+  const env = missingDependencies(dir);
+  const { stdout } = await cli(env, "lab", "--help");
+  assert.match(stdout, /lab expert/);
+  assert.match(stdout, /lab research/);
+  assert.match(stdout, /lab learn/);
+  const input = join(dir, "source.wav"), recipe = join(dir, "recipe.json");
+  await writeBlob(input, tone(440));
+  await writeFile(recipe, JSON.stringify({ schemaVersion: 1, steps: [{ type: "exec", command: "never" }] }));
+  await fails(env, 2, /Only gain, highpass, lowpass and eq/, "lab", "expert", input, "--recipe", recipe, "--out", join(dir, "unsafe"));
+  assert.deepEqual((await readdir(dir)).sort(), ["recipe.json", "source.wav"]);
+});
+
+test("lab expert compares real Sweet DAW renders with FFmpeg and keeps listening unverified", async (t) => {
+  try { await run("ffmpeg", ["-version"], { timeout: 5000 }); }
+  catch { t.skip("Local FFmpeg is optional and unavailable"); return; }
+  const dir = await fixture(t), input = join(dir, "source.wav"), recipe = join(dir, "recipe.json"), out = join(dir, "experiment");
+  const channels = [0, 1].map(channel => Float32Array.from({ length: sampleRate * 4 }, (_, i) => {
+    const t = i / sampleRate, phase = t % 1;
+    const transient = phase < 0.025 ? 0.38 * Math.sin(Math.PI * phase / 0.025) : 0;
+    return (0.115 + transient) * Math.sin(2 * Math.PI * 440 * t) + 0.022 * Math.sin(2 * Math.PI * (channel ? 530 : 740) * t);
+  }));
+  const original = await writeBlob(input, encodeWav({ channels, sampleRate, bitDepth: "pcm24" }));
+  await writeFile(recipe, JSON.stringify({ schemaVersion: 1, steps: [{ type: "eq", hz: 1000, q: 1, db: -0.5 }] }));
+  const baseline = (await report({}, "measure", input)).savedWav;
+  const { independent } = require("./agent-lab.cjs");
+  const meter = await independent(input);
+  const target = Math.max(-24, Math.min(-6, (baseline.integratedLufs + meter.integratedLufs) / 2));
+  const result = await report({}, "lab", "expert", input, "--recipe", recipe, "--out", out, "--profiles", "level", "--target-lufs=" + target);
+  assert.equal(result.status, "REVIEW_REQUIRED");
+  assert.equal(result.listening, "NOT_EXECUTED");
+  assert.deepEqual(result.candidate.reasons, []);
+  assert.deepEqual(result.standard.reasons, []);
+  assert.equal(result.coherence.pass, true);
+  assert.deepEqual(await readFile(input), original);
+  assert.deepEqual(result.candidate.savedWav, (await report({}, "measure", join(out, "candidate.wav"))).savedWav);
+  assert.equal(result.candidate.file.sha256, sha256(await readFile(join(out, "candidate.wav"))));
 });

@@ -121,6 +121,8 @@ export async function inspectDependencies() {
       check: repair, denoise: repair, measure: node.available, master: node.available,
       analyze: stems, finish: stems, analyzeWithCleaner: stems && repair, finishWithCleaner: stems && repair,
       optimizeWav: node.available, optimizeZip: stems, optimizeZipWithCleaner: stems && repair,
+      labExpert: node.available && ffmpeg.available, labResearch: node.available && ffmpeg.available,
+      labLearn: node.available && ffmpeg.available,
     },
   };
 }

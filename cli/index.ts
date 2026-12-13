@@ -25,6 +25,7 @@ Usage:
   sweet-daw optimize <mix.wav|stems.zip> -o <new.wav> [--profiles level,light]
                    [--target-lufs=-14] [--ceiling=-1] [--bit-depth 16|24]
                    [--reference <audio>] [--clean-stem <filename>] (repeatable)
+  sweet-daw lab --help  (expert, research, learn)
   sweet-daw analyze <stems.zip> [--reference <audio>] [--clean-stems]
   sweet-daw finish <stems.zip> --output <mix.wav|project.swtd>
                    [--reference <audio>] [--clean-stems]
@@ -307,6 +308,26 @@ async function saveNewOutput<T>(output: string, write: (staged: string) => Promi
 }
 
 async function main(args: string[], emit: (report: object) => void = printReport) {
+  if (args[0] === "lab") {
+    const { lab, LabUsageError } = require("./agent-lab.cjs");
+    try {
+      const result = await lab(args.slice(1), async (subargs: string[]) => {
+        let captured: object | undefined;
+        await main(subargs, (report) => { captured = { schemaVersion: 1, ...report }; });
+        if (!captured) throw new Error("No report from lab stage.");
+        return captured;
+      });
+      if (result.help) process.stdout.write(result.help);
+      else {
+        emit(result);
+        if (result.status === "FAILED" && emit === printReport) process.exitCode = 1;
+      }
+    } catch (error) {
+      if (error instanceof LabUsageError) throw new UsageError((error as Error).message);
+      throw error;
+    }
+    return;
+  }
   if (args[0] === "optimize") {
     const { optimize, OptimizeUsageError } = require("./agent-optimize.cjs");
     try {
@@ -319,7 +340,7 @@ async function main(args: string[], emit: (report: object) => void = printReport
       if (result.help) process.stdout.write(result.help);
       else {
         emit(result);
-        if (result.status !== "COMPLETE") process.exitCode = 1;
+        if (result.status !== "COMPLETE" && emit === printReport) process.exitCode = 1;
       }
     } catch (error) {
       if (error instanceof OptimizeUsageError) throw new UsageError((error as Error).message);

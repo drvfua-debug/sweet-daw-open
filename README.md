@@ -207,3 +207,7 @@ MIT © 2026 drvfua-debug and Sweet DAW contributors.
 ### Bounded agent optimization
 
 The development CLI adds `sweet-daw optimize` to compare permitted mastering profiles from the same source, measure each saved WAV, and publish only a candidate that passes conservative numeric gates. See [the agent optimization workflow](cli/README.md#bounded-agent-optimization-astra-codex-and-other-shell-capable-agents). No model API is required; it supports shell-capable agents including Astra. This is not a claim of perceptual quality or a new published CLI release.
+
+### Hybrid agent audio lab
+
+Use the Standard engine for routine work, Expert mode for bounded EQ/gain recipes, Research mode for independently rendered custom DSP, and Learning for reviewed, reusable proposals. The development CLI compares the same source with a Standard control and verifies saved outputs using Sweet DAW and local FFmpeg. It does not execute arbitrary submitted scripts, automatically promote research, or require a model subscription/API. See [the hybrid lab guide](docs/AGENT_AUDIO_LAB.md).

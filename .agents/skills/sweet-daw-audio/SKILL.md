@@ -117,3 +117,12 @@ ZIP は analyze → 必要な場合だけ明示されたステムの conservativ
 JSON の status、candidates[].quality.reasons、winner、savedWav、outputIdentity、原音ハッシュ、warnings を確認する。FAILED は納品不可。数値ゲートは試聴の代用ではない。試聴できる場合だけ音量を合わせて評価し、それ以外は NOT_EXECUTED と明記。無音・計測不能・過圧縮・目標未達を「改善済み」と報告しない。
 
 ホストで既に利用可能なサブエージェントがある場合は ZIP の stemReviewTasks をステム単位の読み取り専用レビューに分ける（同時2件を目安）。同一の診断JSONを繰り返し生成しない。まとめ役が低域・ボーカル・空間の相互影響を確認して変更を統合する。生音源を無断送信しない。DSP は逐次実行、モデル呼び出し・追加課金・API導入は自動で行わない。詳細は cli/README.md。5,000,000 bytes 超の永続保管対象は利用者が指定した承認済み非公開 Drive に実体を置き、ID・URL・相対パス・bytes・SHA-256 を確認する。公開 repo に私的な音源や資産IDは記録しない。
+
+## Hybrid Lab: Standard / Expert / Research / Learning
+
+- 標準は既存 `optimize`。依頼の目的を満たせば追加の処理はしない。ZIPは既存の分析・選択補正・AIMIXで共通のミックスWAVを作り、Labはその同じWAVを対照の入力とする。Lab自体は単体WAVのみ。
+- Expert: 音源固有の判断をJSONの数値レシピ（gain / highpass / lowpass / eq、1–6ステップ、合計正のゲイン最大6dB）で表現し、`sweet-daw lab expert source.wav --recipe recipe.json --out new-dir`。標準候補と同じ目標で比較する。doctorでlabExpertを確認。
+- Research: 既に許可されたシェル環境でAstra等が独自DSPを作成・実行し、原音を上書きせず同じ尺・レート・チャンネルの24bit PCM WAVを生成する。使用コードのSHA-256と実行環境/手法、原音・出力SHA-256を記録し、`lab research`に完成ファイルとprovenance JSONを渡す。CLIには任意スクリプト・FFmpeg文字列・URLを渡さない。未承認のAPI、依存導入、通信、音源送信、課金禁止。外部処理の来歴は自己申告でありCLIが実行した証拠ではない。
+- 両経路の保存済みWAVをSweet DAWとFFmpegで計測し、両方の目標・ピーク・PLR・サンプル構造、3区間の波形/ステレオ成分を検査する。不合格は出力ディレクトリを作らない。合格でもREVIEW_REQUIRED。標準・候補をreportのplaybackGainDbで音量をそろえて試聴し、聴感評価と数値を区別する。
+- Learning: 異なる原音2件で同一方法・設定を検証し、利用者が音量をそろえて候補を選んだ実際の判断をreview.jsonに記録して `lab learn`。ハッシュ照合・再測定を経て提案を作る。試聴できない場合に判断を捏造しない。Expert提案は明示的に指定した時だけ再利用可。Research提案はコードレビュー・権利確認・合成および複数ジャンルの回帰試験を伴う実装案件とし、自動的に本体へ組み込まない。
+- 結果はREVIEW_REQUIRED / FAILED / PROPOSAL、実試聴の有無、根拠、警告を報告する。Git Guardで開発チェックポイントを保存。永続保持する5,000,000 bytes超のファイルは承認済み非公開Driveで実体・ID/URL/bytes/SHA-256を照合し、公開repoに私的素材・ID・実験履歴を記録しない。標準ユーザー・UI・既存CLIの挙動は保持。詳しい例は https://github.com/drvfua-debug/sweet-daw-open の docs/AGENT_AUDIO_LAB.md（導入済みブランチ）。
