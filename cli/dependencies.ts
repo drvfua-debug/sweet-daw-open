@@ -120,6 +120,7 @@ export async function inspectDependencies() {
     commands: {
       check: repair, denoise: repair, measure: node.available, master: node.available,
       analyze: stems, finish: stems, analyzeWithCleaner: stems && repair, finishWithCleaner: stems && repair,
+      optimizeWav: node.available, optimizeZip: stems, optimizeZipWithCleaner: stems && repair,
     },
   };
 }

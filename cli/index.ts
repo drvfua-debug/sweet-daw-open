@@ -22,6 +22,9 @@ Usage:
   sweet-daw denoise <song.wav|song.mp3> -o <cleaned.wav> [--strategy <strength> | --preset <id>]
   sweet-daw master <song.wav> -o <master.wav> [--profile level|light|loud]
                    [--target-lufs=-14] [--ceiling=-1] [--bit-depth 16|24]
+  sweet-daw optimize <mix.wav|stems.zip> -o <new.wav> [--profiles level,light]
+                   [--target-lufs=-14] [--ceiling=-1] [--bit-depth 16|24]
+                   [--reference <audio>] [--clean-stem <filename>] (repeatable)
   sweet-daw analyze <stems.zip> [--reference <audio>] [--clean-stems]
   sweet-daw finish <stems.zip> --output <mix.wav|project.swtd>
                    [--reference <audio>] [--clean-stems]
@@ -303,7 +306,27 @@ async function saveNewOutput<T>(output: string, write: (staged: string) => Promi
   }
 }
 
-async function main(args: string[]) {
+async function main(args: string[], emit: (report: object) => void = printReport) {
+  if (args[0] === "optimize") {
+    const { optimize, OptimizeUsageError } = require("./agent-optimize.cjs");
+    try {
+      const result = await optimize(args.slice(1), async (subargs: string[]) => {
+        let captured: object | undefined;
+        await main(subargs, (report) => { captured = { schemaVersion: 1, ...report }; });
+        if (!captured) throw new Error("No report from optimization stage.");
+        return captured;
+      }, publishNewFile);
+      if (result.help) process.stdout.write(result.help);
+      else {
+        emit(result);
+        if (result.status !== "COMPLETE") process.exitCode = 1;
+      }
+    } catch (error) {
+      if (error instanceof OptimizeUsageError) throw new UsageError((error as Error).message);
+      throw error;
+    }
+    return;
+  }
   const options = parseCommand(args);
   if (options.command === "guide") {
     process.stdout.write(readFileSync(join(__dirname, "SKILL.md"), "utf8").replace(/^---\n[\s\S]*?\n---\n+/, ""));
@@ -319,12 +342,12 @@ async function main(args: string[]) {
     return;
   }
   if (options.command === "doctor") {
-    printReport({ command: "doctor", ...await inspectDependencies() });
+    emit({ command: "doctor", ...await inspectDependencies() });
     return;
   }
   const { command, output, outputFormat, input, reference, cleanStems, selected, repairArgs } = options;
   if (output && lstatSync(output, { throwIfNoEntry: false })) throw new Error(`Output already exists: ${output}`);
-  const print = (report: object) => printReport({ command, input, output, ...report });
+  const print = (report: object) => emit({ command, input, output, ...report });
   if (command === "check") {
     await audioFileSize(input, maxFileBytes);
     print({ artifactCleaner: await callCleaner("check", [input], basename(input)) });

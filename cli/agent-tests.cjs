@@ -115,6 +115,7 @@ test("doctor returns JSON when Chromium and Cleaner are unavailable", async (t) 
   const expectedCommands = {
     check: false, denoise: false, measure: true, master: true,
     analyze: false, finish: false, analyzeWithCleaner: false, finishWithCleaner: false,
+    optimizeWav: true, optimizeZip: false, optimizeZipWithCleaner: false,
   };
   for (const [command, available] of Object.entries(expectedCommands)) {
     assert.equal(commands[command], available, command);
@@ -341,4 +342,38 @@ test("falls back to an exclusive copy only when hard links are unavailable", asy
     env: { ...process.env, SWEET_TEST_LINK_ERROR: "EACCES" },
   }), { code: 1, stdout: "", stderr: /Mock link failure/ });
   assert.deepEqual((await readdir(dir)).sort(), ["mock-link.cjs", "source.wav"]);
+});
+
+test("optimize uses the real CLI WAV engine and independently verifies the selected output", async (t) => {
+  const dir = await fixture(t);
+  const env = missingDependencies(dir);
+  const input = join(dir, "dynamic.wav");
+  const output = join(dir, "optimized.wav");
+  const samples = Float32Array.from({ length: sampleRate * 4 }, (_, i) => {
+    const phase = (i % sampleRate) / sampleRate;
+    const transient = phase < 0.02 ? 0.5 * Math.sin(Math.PI * phase / 0.02) : 0;
+    return (0.13 + transient) * Math.sin(2 * Math.PI * 440 * i / sampleRate);
+  });
+  const original = await writeBlob(input, encodeWav({ channels: [samples], sampleRate, bitDepth: "pcm24" }));
+  const baseline = (await report(env, "measure", input)).savedWav;
+  const target = Math.max(-24, Math.min(-6, baseline.integratedLufs));
+  const result = await report(env, "optimize", input, "-o", output, "--profiles", "level", "--target-lufs=" + target);
+  assert.equal(result.status, "COMPLETE");
+  assert.equal(result.candidates.length, 1);
+  assert.deepEqual(result.savedWav, (await report(env, "measure", output)).savedWav);
+  assert.equal(result.outputIdentity.sha256, sha256(await readFile(output)));
+  assert.deepEqual(await readFile(input), original);
+});
+
+test("optimize reports a failed gate for silence without creating a file", async (t) => {
+  const dir = await fixture(t);
+  const input = join(dir, "silent.wav");
+  const output = join(dir, "rejected.wav");
+  await writeBlob(input, tone(0, "pcm16"));
+  await assert.rejects(cli(missingDependencies(dir), "optimize", input, "-o", output), error => {
+    assert.equal(error.code, 1);
+    assert.equal(JSON.parse(error.stdout).reason, "UNMEASURABLE_SOURCE");
+    return true;
+  });
+  assert.deepEqual(await readdir(dir), ["silent.wav"]);
 });

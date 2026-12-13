@@ -203,3 +203,7 @@ The public repository was created from a reviewed source snapshot with private d
 ## License
 
 MIT © 2026 drvfua-debug and Sweet DAW contributors.
+
+### Bounded agent optimization
+
+The development CLI adds `sweet-daw optimize` to compare permitted mastering profiles from the same source, measure each saved WAV, and publish only a candidate that passes conservative numeric gates. See [the agent optimization workflow](cli/README.md#bounded-agent-optimization-astra-codex-and-other-shell-capable-agents). No model API is required; it supports shell-capable agents including Astra. This is not a claim of perceptual quality or a new published CLI release.

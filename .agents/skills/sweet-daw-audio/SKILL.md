@@ -103,3 +103,17 @@ sweet-daw measure "./mix.wav" > mix-measurement.json
 3. マスタリングは保存 WAV の LUFS とピーク上限の目標差、`mastering.targetReport` の `passed`、`plrDb`、`minPlrDb`、および `mastering` の `limiterGainReductionDb` と警告を確認する。未達のときは理由と差を返す。調整で改善が見込める場合は、元音源から設定を変えて一度だけ別名で書き出す。厳密な納品値は指定メーターで確認する。
 4. 補正前後の同一素材は `suno-artifact-cleaner compare "./before.wav" "./after.wav"` で確認できる。ステム補正の差を求められたら同じ ZIP・参照曲から補正なしの比較 WAV を書き出す。視覚比較が必要なら `suno-artifact-cleaner visualize "./after.wav" -o "./after.png"` で波形とスペクトログラムを確認する。
 5. 成果物、施した処理、保存 WAV の測定値、目標差と警告を簡潔に返す。試聴できるときは音量をそろえて比較する。試聴できないときは試聴未実施と伝え、測定結果と確認するとよい時間帯を示す。
+
+## 比較・検証付き自律仕上げ（Astra / Codex / その他のエージェント）
+
+音源の取得や共有は既存の承認済み MCP 経路だけを使う。まず `sweet-daw optimize --help` と `doctor` の `optimizeWav` / `optimizeZip` / `optimizeZipWithCleaner` を確認する。旧版に optimize がなければ従来の measure / master / finish を使い、対応済みと偽らない。診断のみ・補正のみ・音量のみなどの依頼範囲を広げない。音量のみの比較には `--profiles level`、強い音圧が明示された場合のみ `loud` を許可する。
+
+```sh
+sweet-daw optimize "./mix.wav" -o "./verified.wav" --target-lufs=-14 --ceiling=-1 > optimization.json
+```
+
+ZIP は analyze → 必要な場合だけ明示されたステムの conservative repair → AIMIX → master候補比較 → 保存 WAV の独立再測定。対象が曖昧なら analyze の imported 名を調べる。参照曲は修復・ミックスから除外する。指定なしの自動全ステム補正や重ね掛けはしない。WAV のノイズ補正は従来の check / denoise / compare 経路を使用する。候補は同じ音源から生成し、目標の自動緩和は禁止。
+
+JSON の status、candidates[].quality.reasons、winner、savedWav、outputIdentity、原音ハッシュ、warnings を確認する。FAILED は納品不可。数値ゲートは試聴の代用ではない。試聴できる場合だけ音量を合わせて評価し、それ以外は NOT_EXECUTED と明記。無音・計測不能・過圧縮・目標未達を「改善済み」と報告しない。
+
+ホストで既に利用可能なサブエージェントがある場合は ZIP の stemReviewTasks をステム単位の読み取り専用レビューに分ける（同時2件を目安）。同一の診断JSONを繰り返し生成しない。まとめ役が低域・ボーカル・空間の相互影響を確認して変更を統合する。生音源を無断送信しない。DSP は逐次実行、モデル呼び出し・追加課金・API導入は自動で行わない。詳細は cli/README.md。5,000,000 bytes 超の永続保管対象は利用者が指定した承認済み非公開 Drive に実体を置き、ID・URL・相対パス・bytes・SHA-256 を確認する。公開 repo に私的な音源や資産IDは記録しない。
