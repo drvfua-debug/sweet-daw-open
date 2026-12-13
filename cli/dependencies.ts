@@ -118,7 +118,7 @@ export async function inspectDependencies() {
   return {
     dependencies: { node, chromium, artifactCleaner, ffmpeg, ffprobe },
     commands: {
-      check: repair, denoise: repair, measure: node.available, master: node.available,
+      check: repair, denoise: repair, measure: node.available, compare: node.available, master: node.available,
       analyze: stems, finish: stems, analyzeWithCleaner: stems && repair, finishWithCleaner: stems && repair,
     },
   };

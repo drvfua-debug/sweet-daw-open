@@ -33,3 +33,33 @@ export async function measureWav(path: string) {
 function finiteOrNull(value: number | null) {
   return Number.isFinite(value) ? value : null;
 }
+
+function delta(before: number | null, after: number | null) {
+  return before === null || after === null ? null : after - before;
+}
+
+export async function compareWavs(beforePath: string, afterPath: string) {
+  // Decode one file at a time; keep only the measurements for the first pass.
+  const before = await measureWav(beforePath);
+  const after = await measureWav(afterPath);
+  const loudnessLu = delta(before.integratedLufs, after.integratedLufs);
+  const mismatches = (["sampleRate", "channels", "frameCount"] as const)
+    .filter(field => before[field] !== after[field]);
+  // Trim only the louder side. Matching file geometry does not prove identical content.
+  const canMatch = !mismatches.length && before.status === "measured" && after.status === "measured";
+  return {
+    before: { input: beforePath, savedWav: before },
+    after: { input: afterPath, savedWav: after },
+    delta: {
+      loudnessLu,
+      samplePeakDb: delta(before.samplePeakDbfs, after.samplePeakDbfs),
+      truePeakDb: delta(before.truePeakDbtp, after.truePeakDbtp),
+      clippedSampleRatio: delta(before.clippedSampleRatio, after.clippedSampleRatio),
+      durationSec: after.durationSec - before.durationSec,
+    },
+    mismatches,
+    listeningTrimDb: canMatch && loudnessLu !== null
+      ? { before: Math.min(0, loudnessLu), after: Math.min(0, -loudnessLu) }
+      : null,
+  };
+}
