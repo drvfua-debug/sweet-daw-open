@@ -34,6 +34,7 @@ For source runs, use `npm run build:cli` and replace `sweet-daw` with `node cli/
 | `sweet-daw guide` | Japanese workflow guide | |
 | `sweet-daw doctor` | Local dependency and command availability report | |
 | `sweet-daw measure <audio.wav>` | Estimated loudness and peak measurements of an existing WAV | |
+| `sweet-daw compare <before.wav> <after.wav>` | Two saved-WAV measurements, signed differences and suggested listening trims (source build) | |
 | `sweet-daw master <mix.wav> -o master.wav` | Mastering report and PCM WAV at the input sample rate | |
 | `sweet-daw analyze <stems.zip>` | Imported names and roles, Mix Doctor plan, and measurements from up to the first 60 seconds of the rendered mix | Chromium |
 | `sweet-daw finish <stems.zip> -o mix.wav` | One-Tap AIMIX report and a rendered stereo WAV | Chromium |
@@ -42,6 +43,20 @@ For source runs, use `npm run build:cli` and replace `sweet-daw` with `node cli/
 | `sweet-daw denoise <wav-or-mp3> -o cleaned.wav` | Cleaner repair and before/after analysis, plus saved WAV measurements | Cleaner, FFmpeg, ffprobe |
 
 `doctor` checks the local environment without installing software. Use the booleans in `commands` for preflight, and read `dependencies` for detail. `analyzeWithCleaner` and `finishWithCleaner` cover ZIP operations that use stem repair. `doctor` returns exit code 0 when it completes, including when an optional dependency is unavailable.
+
+## Compare two WAVs
+
+Use two renders of the same passage. This read-only command is available from source, not in the published 0.2.4 tarball. From the repository root after `npm ci`:
+
+```sh
+npm run build:cli
+node cli/dist/index.cjs compare "./mix.wav" "./master.wav"
+```
+
+- The CLI measures PCM/float WAVs sequentially (900 MiB **combined**). No Chromium, Cleaner or FFmpeg is needed. Both paths appear in the local JSON report; redact private paths before sharing.
+- `before.savedWav` and `after.savedWav` use the same estimates as `measure`. `delta` is **after minus before**: `loudnessLu`, `samplePeakDb`, `truePeakDb`, `clippedSampleRatio` (fraction, not percent) and `durationSec`. Unavailable differences are `null`.
+- `listeningTrimDb` gives per-side playback offsets that only turn down the louder side. For example, a +3 LU change gives `{"before":0,"after":-3}`. No audio is modified or played. The suggestion is `null` on silence, unknown measurements or a nonempty `mismatches` list (sample rate, channels or frame count). Different bit depths are fine.
+- Even when these fields match, check content and alignment by ear. The command neither detects identical material nor judges sound quality. If `doctor` lacks `commands.compare`, use `measure` on each file.
 
 ## Use from an agent
 

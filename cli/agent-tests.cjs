@@ -113,7 +113,7 @@ test("doctor returns JSON when Chromium and Cleaner are unavailable", async (t) 
   assert.equal(dependencies.artifactCleaner.available, false);
   for (const key of ["ffmpeg", "ffprobe"]) assert.equal(typeof dependencies[key].available, "boolean");
   const expectedCommands = {
-    check: false, denoise: false, measure: true, master: true,
+    check: false, denoise: false, measure: true, compare: true, master: true,
     analyze: false, finish: false, analyzeWithCleaner: false, finishWithCleaner: false,
   };
   for (const [command, available] of Object.entries(expectedCommands)) {
@@ -170,6 +170,59 @@ test("measure reports silence without inventing loudness or peaks", async (t) =>
   assert.equal(savedWav.samplePeakDbfs, null);
   assert.equal(savedWav.truePeakDbtp, null);
   assert.equal(savedWav.clippedSampleRatio, 0);
+});
+
+test("compare measures both WAVs locally and only attenuates the louder side for listening", async (t) => {
+  const dir = await fixture(t);
+  const env = missingDependencies(dir);
+  const before = join(dir, "source mix.wav");
+  const after = join(dir, "louder.WAV");
+  const original = await writeBlob(before, tone(440));
+  const louder = Float32Array.from({ length: sampleRate }, (_, i) => 0.2 * Math.sin(2 * Math.PI * i * 440 / sampleRate));
+  const delivered = await writeBlob(after, encodeWav({ channels: [louder], sampleRate, bitDepth: "pcm16" }));
+
+  const result = await report(env, "compare", before, after);
+  assert.deepEqual(result.before.savedWav, (await report(env, "measure", before)).savedWav);
+  assert.deepEqual(result.after.savedWav, (await report(env, "measure", after)).savedWav);
+  assert.deepEqual(result.mismatches, []);
+  for (const key of ["loudnessLu", "samplePeakDb", "truePeakDb"]) {
+    assert.ok(Math.abs(result.delta[key] - 6.02) < 0.02, key);
+  }
+  assert.equal(result.delta.clippedSampleRatio, 0);
+  assert.equal(result.delta.durationSec, 0);
+  assert.deepEqual(result.listeningTrimDb, { before: 0, after: -result.delta.loudnessLu });
+  const reverse = await report(env, "compare", after, before);
+  assert.deepEqual(reverse.listeningTrimDb, { before: -result.delta.loudnessLu, after: 0 });
+  assert.deepEqual(await readFile(before), original);
+  assert.deepEqual(await readFile(after), delivered);
+  assert.deepEqual((await readdir(dir)).sort(), ["louder.WAV", "source mix.wav"]);
+});
+
+test("compare withholds trims for silence or different audio geometry and rejects writes", async (t) => {
+  const dir = await fixture(t);
+  const env = missingDependencies(dir);
+  const input = join(dir, "input.wav");
+  const other = join(dir, "other.wav");
+  await writeBlob(input, tone(440));
+  await writeBlob(other, tone(0));
+  const silent = await report(env, "compare", input, other);
+  assert.equal(silent.after.savedWav.status, "silence");
+  assert.equal(silent.delta.loudnessLu, null);
+  assert.equal(silent.delta.truePeakDb, null);
+  assert.equal(silent.delta.samplePeakDb, null);
+  assert.equal(silent.listeningTrimDb, null);
+
+  const channel = Float32Array.from({ length: 44100 }, (_, i) => 0.2 * Math.sin(2 * Math.PI * i * 440 / 44100));
+  await writeBlob(other, encodeWav({ channels: [channel, channel], sampleRate: 44100, bitDepth: "pcm16" }));
+  const mismatch = await report(env, "compare", input, other);
+  assert.equal(mismatch.after.savedWav.status, "measured");
+  assert.deepEqual(mismatch.mismatches, ["sampleRate", "channels", "frameCount"]);
+  assert.equal(mismatch.listeningTrimDb, null);
+  await fails(env, 2, /two WAV/, "compare", input);
+  await fails(env, 2, /two WAV/, "compare", input, other, input);
+  await fails(env, 2, /two WAV/, "compare", input, "file.mp3");
+  await fails(env, 2, /Unsupported option/, "compare", input, other, "-o", "out.wav");
+  await fails(env, 1, /ENOENT/, "compare", input, join(dir, "missing.wav"));
 });
 
 test("rejects repeated output flags and empty, ambiguous, or non-work stem selectors", async (t) => {

@@ -9,6 +9,21 @@ Sweet DAW is an MIT-licensed browser DAW focused on repairing, arranging, mixing
 
 The project is generator-agnostic: it works with user-provided WAV audio and does not require an account, credential, or unofficial API integration with any music-generation service. Core audio processing is designed to run locally in the browser rather than uploading source audio to a remote processing service.
 
+## First run
+
+- **Edit by ear:** with Node.js 22 and npm, run `npm ci` and `npm run dev` in this checkout. Open [the DAW](http://localhost:3000/daw), import a short WAV, audition it and export to a new file. Use a portable `.swtd` with audio for editing later; metadata-only JSON is not a backup of your sound.
+- **Check two renders:** build the CLI from this checkout and compare the same passage before and after processing. No Chromium, Cleaner, external account or audio upload is required.
+
+```sh
+npm ci
+npm run build:cli
+node cli/dist/index.cjs compare "./mix.wav" "./master.wav"
+```
+
+If `delta.loudnessLu` is +3, the second file measures 3 LU louder. For matching renders, `listeningTrimDb` suggests turning that side down 3 dB **for listening only**. A louder master is not necessarily better. The report does not edit, align or play the files. [Limits and JSON fields](cli/README.md#compare-two-wavs)
+
+`compare` is a source-build feature, not in the [CLI 0.2.4 download](https://github.com/drvfua-debug/sweet-daw-open/releases/tag/cli-v0.2.4). On that release, use `sweet-daw measure` on each WAV separately.
+
 ## Why Sweet DAW?
 
 Generative music tools can create songs and stems quickly, but the last mile still matters: timing, masking, vocal clarity, stereo placement, repair, loudness, and export safety. Those tasks are usually handled in a desktop DAW or another cloud service.
@@ -89,7 +104,9 @@ The intended workflow is:
 
 The engine is designed to keep realtime playback and offline export behavior aligned. Some processors intentionally use a lighter realtime preview and a higher-quality offline pass where appropriate, such as lookahead peak processing during final export.
 
-## CLI for agents
+## CLI for agents and local use
+
+For a packaged install, follow the [CLI setup](cli/README.md#install). The ZIP commands below need sandboxed Chromium. Noise repair additionally requires the optional Cleaner and FFmpeg tools.
 
 初めて使う場合は `sweet-daw guide` で用途別の手順を確認できます。`sweet-daw doctor` は現在の環境で実行できる操作を表示します。
 
@@ -156,6 +173,7 @@ Open:
 ```bash
 npm run typecheck
 npm run test
+npm run test:cli
 npm run build
 npm run aimix:selftest
 ```

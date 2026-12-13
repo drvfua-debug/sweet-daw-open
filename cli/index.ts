@@ -11,7 +11,7 @@ import { expandAudioFilesFromZip } from "@/daw/project/zipImport";
 import type { BrowserInput, BrowserOptions } from "./browser";
 import { inspectDependencies, launchBrowser, runCleaner } from "./dependencies";
 import { masterWav, profiles, type MasterOptions } from "./master";
-import { measureWav } from "./measure";
+import { compareWavs, measureWav } from "./measure";
 
 const help = `初めての方は sweet-daw guide で用途別の日本語ガイドを表示できます。
 Usage:
@@ -19,6 +19,7 @@ Usage:
   sweet-daw doctor
   sweet-daw check <song.wav|song.mp3>
   sweet-daw measure <song.wav>
+  sweet-daw compare <before.wav> <after.wav>
   sweet-daw denoise <song.wav|song.mp3> -o <cleaned.wav> [--strategy <strength> | --preset <id>]
   sweet-daw master <song.wav> -o <master.wav> [--profile level|light|loud]
                    [--target-lufs=-14] [--ceiling=-1] [--bit-depth 16|24]
@@ -27,6 +28,7 @@ Usage:
                    [--reference <audio>] [--clean-stems]
   sweet-daw --help | --version
 
+Compare reports after-minus-before levels and listening trims; no files are changed.
 Analyze runs Mix Doctor. Finish applies One-Tap AIMIX and writes a new file.
 --clean-stems runs Suno Artifact Cleaner on WAV/MP3 stems before mixing.
 Use --clean-stem <filename> (repeatable) for selected ZIP entries. Either cleaning
@@ -47,7 +49,7 @@ function parseCommand(args: string[]) {
   if (command === "--version" && args.length === 1) return { command: "version" } as const;
   if (command === "guide" && !rest.length) return { command: "guide" } as const;
   if (command === "doctor" && !rest.length) return { command: "doctor" } as const;
-  if (command !== "analyze" && command !== "finish" && command !== "check" && command !== "measure" && command !== "master" && command !== "denoise") {
+  if (command !== "analyze" && command !== "finish" && command !== "check" && command !== "measure" && command !== "compare" && command !== "master" && command !== "denoise") {
     throw new UsageError(`Unknown command: ${command}`);
   }
   const zip = command === "analyze" || command === "finish";
@@ -55,7 +57,7 @@ function parseCommand(args: string[]) {
   const repairFlags = ["strategy", "preset"];
   const stemFlags = ["reference", "clean-stem", "clean-stems", ...repairFlags];
   const allowed: Record<typeof command, string[]> = {
-    analyze: stemFlags, finish: ["output", ...stemFlags], check: [], measure: [],
+    analyze: stemFlags, finish: ["output", ...stemFlags], check: [], measure: [], compare: [],
     denoise: ["output", ...repairFlags], master: ["output", "profile", "target-lufs", "ceiling", "bit-depth"],
   };
   let parsed;
@@ -83,6 +85,12 @@ function parseCommand(args: string[]) {
     if (token.kind !== "option" || token.name === "clean-stem") continue;
     if (seen.has(token.name)) throw new UsageError(`Specify --${token.name} only once.`);
     seen.add(token.name);
+  }
+  if (command === "compare") {
+    if (!input || extra.length !== 1 || ![input, extra[0]].every(path => extname(path).toLowerCase() === ".wav")) {
+      throw new UsageError("Specify two WAV files: <before.wav> <after.wav>.");
+    }
+    return { command, before: resolve(input), after: resolve(extra[0]) } as const;
   }
   const extensions = zip ? [".zip"] : command === "master" || command === "measure" ? [".wav"] : [".wav", ".mp3"];
   if (!input || !extensions.includes(extname(input).toLowerCase()) || extra.length) {
@@ -320,6 +328,13 @@ async function main(args: string[]) {
   }
   if (options.command === "doctor") {
     printReport({ command: "doctor", ...await inspectDependencies() });
+    return;
+  }
+  if (options.command === "compare") {
+    const { command, before, after } = options;
+    const bytes = await audioFileSize(before, maxTotalBytes) + await audioFileSize(after, maxTotalBytes);
+    validateTotalBytes(bytes);
+    printReport({ command, ...await compareWavs(before, after) });
     return;
   }
   const { command, output, outputFormat, input, reference, cleanStems, selected, repairArgs } = options;
