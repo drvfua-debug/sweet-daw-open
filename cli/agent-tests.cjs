@@ -275,6 +275,49 @@ test("ZIP/browser: simulated Drive file handoff, selected stem repair, measured 
   await assert.rejects(readFile(legacyOutput), { code: "ENOENT" });
 });
 
+test("measure locates a short mono cancellation even when stereo loudness and peaks match", async (t) => {
+  const dir = await fixture(t);
+  const env = missingDependencies(dir);
+  const input = join(dir, "inverted passage.wav");
+  const reference = join(dir, "center.wav");
+  const left = Float32Array.from({ length: 4 * sampleRate }, (_, i) =>
+    0.25 * Math.sin(2 * Math.PI * 440 * i / sampleRate));
+  const right = left.map((x, i) => i >= 22 * sampleRate / 10 && i < 24 * sampleRate / 10 ? -x : x);
+  const original = await writeBlob(input, encodeWav({ channels: [left, right], sampleRate, bitDepth: "float32" }));
+  await writeBlob(reference, encodeWav({ channels: [left, left], sampleRate, bitDepth: "float32" }));
+  const { savedWav: center } = await report(env, "measure", reference);
+  const { savedWav: mix } = await report(env, "measure", input);
+  for (const key of ["integratedLufs", "samplePeakDbfs", "truePeakDbtp", "clippedSampleRatio"]) {
+    assert.equal(mix[key], center[key], key);
+  }
+  assert.equal(center.monoCompatibility.status, "no-warning");
+  assert.equal(mix.monoCompatibility.status, "review");
+  assert.equal(mix.monoCompatibility.monoChangeDb, -0.22);
+  assert.deepEqual(mix.monoCompatibility.reviewWindows, [
+    { startSec: 2.2, endSec: 2.4, monoChangeDb: -120, lrCorrelation: -1 },
+  ]);
+  assert.deepEqual(await readFile(input), original);
+  assert.deepEqual((await readdir(dir)).sort(), ["center.wav", "inverted passage.wav"]);
+});
+
+test("measure keeps tail cue times across a padded RIFF chunk and the encoder's 2 MiB boundary", async (t) => {
+  const dir = await fixture(t);
+  const input = join(dir, "tail.wav");
+  const left = Float32Array.from({ length: 1107 * sampleRate / 100 }, (_, i) => i % 2 ? 0.25 : -0.25);
+  const right = left.map((x, i) => i >= left.length - sampleRate / 5 ? -x : x);
+  const wav = encodeWav({ channels: [left, right], sampleRate, bitDepth: "pcm16" });
+  const bytes = Buffer.from(await wav.arrayBuffer());
+  const junk = Buffer.from([74, 85, 78, 75, 1, 0, 0, 0, 42, 0]); // JUNK, one byte, padding
+  const padded = Buffer.concat([bytes.subarray(0, 36), junk, bytes.subarray(36)]);
+  padded.writeUInt32LE(padded.length - 8, 4);
+  await writeFile(input, padded);
+  const { savedWav } = await report(missingDependencies(dir), "measure", input);
+  assert.equal(savedWav.frameCount, left.length);
+  assert.deepEqual(savedWav.monoCompatibility.reviewWindows, [
+    { startSec: 10.87, endSec: 11.07, monoChangeDb: -120, lrCorrelation: -1 },
+  ]);
+});
+
 test("master keeps the saved True Peak within the ceiling and preserves stereo balance", async (t) => {
   const dir = await fixture(t);
   const input = join(dir, "asymmetric.wav");
@@ -299,6 +342,8 @@ test("master keeps the saved True Peak within the ceiling and preserves stereo b
     const output = join(dir, `${profile}.wav`);
     const mastered = await report({}, "master", input, "--profile", profile, "--target-lufs=-8", "--ceiling=-3", "-o", output);
     assert.ok(mastered.savedWav.truePeakDbtp <= -3);
+    assert.equal(mastered.savedWav.monoCompatibility.status, "no-warning");
+    assert.deepEqual(mastered.savedWav, (await report({}, "measure", output)).savedWav);
     assert.ok(Number.isFinite(mastered.mastering.targetReport.plrDb));
     const wav = await readFile(output);
     assert.equal(wav.readUInt16LE(34), 24);

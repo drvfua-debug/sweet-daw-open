@@ -104,6 +104,22 @@ sweet-daw finish "./stems.zip" --clean-stem "02 Vocals.wav" -o "./vocal-mix.wav"
 
 Repeat `--clean-stem` for multiple distinct targets. Use `--clean-stems` when repair is requested for every work stem. Both ZIP commands accept these options. They require a Cleaner build whose help lists `--stem-mode`. Cleaner uses stem mode to write a temporary 24-bit WAV with artifact repair and with tone enhancement, mastering, limiting, and the export tail fade disabled. Standalone `denoise` uses Cleaner's standard repair settings. A `.swtd` export embeds repaired stems. The source ZIP remains intact. Use a single repair strategy (`conservative`, `balanced`, or `more_repair`) or a named `--preset <id>` from `suno-artifact-cleaner presets`. Sweet DAW defaults to `conservative`.
 
+## Check mono playback
+
+A stereo mix may hit its loudness target yet lose a part when played in mono. From this checkout after `npm ci` (not the published 0.2.4 package):
+
+```sh
+npm run build:cli
+node cli/dist/index.cjs measure "./mix.wav"
+```
+
+Read `savedWav.monoCompatibility` in `measure`, `master`, `denoise` and WAV `finish` reports. This checks the saved file, not the pre-encode signal. It never changes the audio, rejects an export or requires an extra dependency.
+
+- `review`: compare stereo and mono by ear at `reviewWindows[].startSec` through `endSec`. Consecutive flagged windows form one region; the report returns the worst window from each of the three most affected regions, strongest loss first. For example, a drop from 2.20 to 2.40 seconds can be easy to miss in a whole-song average.
+- `no-warning`: no active window crossed the threshold. This does **not** rule out brief or frequency-specific cancellation. `below-gate` means no window was loud enough to assess. The entire field is `null` for mono or more than two channels.
+- `monoChangeDb` is the RMS level of `(L+R)/2` relative to the RMS across both channels, reported for the whole file and each cue. Identical channels give 0 dB, a hard pan about −3 dB and complete cancellation the display floor of −120 dB. `lrCorrelation` is the normalized L/R dot product, or `null` if either side has no energy. Both whole-file values are `null` below the gate.
+- The scan uses 200 ms windows at half-window steps, covering the end with a final full window or the entire file if shorter. `activeWindows` counts windows with stereo RMS ≥ −60 dBFS. `flaggedWindows` counts those with at least 6 dB of loss before rounding. Windows overlap; use `regionCount` for the number of distinct runs, not the number of seconds lost.
+
 ## Reports and output files
 
 - Audio commands and `doctor` write one JSON object with `schemaVersion: 1` and `command`. Usage errors exit with code 2, processing errors with code 1. Both write a diagnostic to stderr and leave stdout empty.

@@ -1,5 +1,6 @@
 import { openAsBlob } from "node:fs";
 import { analyzeFloat32ChannelsLoudness } from "@/audio/analysis/LoudnessAnalyzer";
+import { analyzeMonoCompatibility } from "@/audio/analysis/MonoCompatibility";
 import { decodePcmWavBytes } from "@/audio/engine/AudioDecode";
 
 export async function measureWav(path: string) {
@@ -27,6 +28,7 @@ export async function measureWav(path: string) {
     samplePeakDbfs: finiteOrNull(samplePeakDbfs),
     truePeakDbtp: finiteOrNull(truePeakDbtp),
     clippedSampleRatio: finiteOrNull(clippedSampleRatio),
+    monoCompatibility: analyzeMonoCompatibility(channels, sampleRate),
   };
 }
 

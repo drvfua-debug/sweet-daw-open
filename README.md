@@ -33,6 +33,7 @@ The project is especially interested in the engineering space between:
 - **Spatial processing** — controlled pan, width, depth, center protection, and low-end safety without generating hidden duplicate tracks.
 - **Built-in DSP** — EQ, compressor, limiter, saturation, peak maximization, delay, reverb, de-essing, gating, modulation, transient shaping, multiband processing, and more.
 - **Mastering and export safety** — loudness/peak planning, artifact guards, streaming/offline rendering paths, and WAV export.
+- **Mono playback check (CLI source build)** — [find passages that fade when left and right are summed](cli/README.md#check-mono-playback). Get up to three listening cues without changing the audio.
 - **Portable projects** — `.swtd` packages can include project state and audio assets; JSON export is available for metadata-only workflows.
 
 ## Local-first audio processing
