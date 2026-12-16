@@ -172,7 +172,7 @@ git branch --show-current
 git rev-parse --short HEAD
 ```
 
-Prefer narrow reads and searches. Modify the minimum number of files required for the task and avoid unrelated formatting.
+Keep the change coherent across affected code, tests, and documentation. Avoid unrelated formatting.
 
 Recommended sequence:
 
@@ -224,7 +224,7 @@ For audio-processing changes, compare at sensible matched levels and listen for:
 
 ## Reporting
 
-When an agent completes a task, report:
+For routine updates, give the result, relevant checks, and remaining risks. Reserve this template for a detailed handoff:
 
 ```text
 Changed files:
